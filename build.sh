@@ -4,6 +4,29 @@ set -e
 
 export DOCKER_BUILDKIT=1
 
+normalize_image_ref() {
+    local ref="$1"
+    local digest=""
+    local without_digest="$ref"
+    local last_component tag="" name
+
+    if [[ "$ref" == *@* ]]; then
+        digest="@${ref#*@}"
+        without_digest="${ref%%@*}"
+    fi
+
+    last_component="${without_digest##*/}"
+    if [[ "$last_component" == *:* ]]; then
+        tag=":${last_component#*:}"
+        name="${without_digest%"$tag"}"
+    else
+        name="$without_digest"
+    fi
+
+    name=$(printf '%s' "$name" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    printf '%s%s%s' "$name" "$tag" "$digest"
+}
+
 BUILD_DIR=/build
 FONT_NAME=${FONT_NAME:-afio}
 BUILD_PLAN=${BUILD_PLAN:-private-build-plans.toml}
@@ -17,7 +40,7 @@ mkdir -p "$OUTPUT_DIR"
 
 if [ -z "$IMAGE_REF" ]; then
     VERSION=$(cat VERSION | tr -d '[:space:]')
-    IMAGE_REF="${IMAGE}:${VERSION}"
+    IMAGE_REF=$(normalize_image_ref "${IMAGE}:${VERSION}")
 
     if docker pull "$IMAGE_REF" 2>/dev/null; then
         echo "Using pre-built image: $IMAGE_REF"
@@ -30,6 +53,7 @@ if [ -z "$IMAGE_REF" ]; then
         IMAGE_REF=$(cat "$OUTPUT_DIR"/iddfile)
     fi
 else
+    IMAGE_REF=$(normalize_image_ref "$IMAGE_REF")
     echo "Using provided image: $IMAGE_REF"
 fi
 
