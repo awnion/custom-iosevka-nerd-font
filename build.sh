@@ -9,6 +9,7 @@ normalize_image_ref() {
     local digest=""
     local without_digest="$ref"
     local last_component tag="" name
+    local first rest first_lower
 
     if [[ "$ref" == *@* ]]; then
         digest="@${ref#*@}"
@@ -23,7 +24,23 @@ normalize_image_ref() {
         name="$without_digest"
     fi
 
-    name=$(printf '%s' "$name" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    # Match Docker's splitDockerDomain rule: preserve a registry domain component
+    # (contains '.' or ':', equals 'localhost', or has uppercase letters) so a
+    # private registry like Registry/font is not redirected to Docker Hub.
+    if [[ "$name" == */* ]]; then
+        first="${name%%/*}"
+        rest="${name#*/}"
+        first_lower=$(printf '%s' "$first" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+        if [[ "$first" == *.* || "$first" == *:* || "$first" == "localhost" || "$first" != "$first_lower" ]]; then
+            rest=$(printf '%s' "$rest" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+            name="${first}/${rest}"
+        else
+            name=$(printf '%s' "$name" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+        fi
+    else
+        name=$(printf '%s' "$name" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    fi
+
     printf '%s%s%s' "$name" "$tag" "$digest"
 }
 
