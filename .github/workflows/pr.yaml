@@ -168,12 +168,16 @@ jobs:
               DIFF_FOUND=1
               continue
             fi
-            PIXELS=$(compare -metric AE "$ref" "$gen" "_diffs/$name" 2>&1 || true)
-            if [ "$PIXELS" != "0" ]; then
-              echo "::warning::$name: $PIXELS pixels differ"
+            STATUS=0
+            OUTPUT=$(compare -metric AE "$ref" "$gen" "_diffs/$name" 2>&1) || STATUS=$?
+            if [ "$STATUS" -eq 0 ] && [ "$OUTPUT" = "0 (0)" ]; then
+              rm -f "_diffs/$name"
+            elif [ "$STATUS" -le 1 ] && [[ "$OUTPUT" == [0-9]*\ \(*\) ]] && [ "${OUTPUT%% *}" != "0" ]; then
+              echo "::warning::$name: $OUTPUT pixels differ"
               DIFF_FOUND=1
             else
-              rm -f "_diffs/$name"
+              echo "::warning::$name: compare failed (exit $STATUS): ${OUTPUT:-no output}"
+              DIFF_FOUND=1
             fi
           done
           if [ "$DIFF_FOUND" -eq 1 ]; then
