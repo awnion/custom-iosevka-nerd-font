@@ -166,9 +166,10 @@ jobs:
               DIFF_FOUND=1
               continue
             fi
-            PIXELS=$(compare -metric AE "$ref" "$gen" "_diffs/$name" 2>&1 || true)
-            if [ "$PIXELS" != "0" ]; then
-              echo "::warning::$name: $PIXELS pixels differ"
+            STATUS=0
+            OUTPUT=$(compare -metric AE "$ref" "$gen" "_diffs/$name" 2>&1) || STATUS=$?
+            if [ "$STATUS" -ne 0 ] || [[ ! "$OUTPUT" =~ ^0(\ \(0\))?$ ]]; then
+              echo "::warning::$name: pixel diff failed (exit $STATUS): ${OUTPUT:-no output}"
               DIFF_FOUND=1
             else
               rm -f "_diffs/$name"
