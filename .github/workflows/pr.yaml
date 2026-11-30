@@ -13,7 +13,6 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE: ghcr.io/${{ github.repository }}
   FONT_NAME: afio
 
 jobs:
@@ -67,17 +66,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - id: sha
+      - id: meta-inputs
+        env:
+          SHA: ${{ github.event.pull_request.head.sha }}
+          REPOSITORY: ${{ github.repository }}
         run: |
-          SHA="${{ github.event.pull_request.head.sha }}"
           echo "short=${SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "image=${REGISTRY}/$(printf '%s' "$REPOSITORY" | LC_ALL=C tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ env.IMAGE }}
+          images: ${{ steps.meta-inputs.outputs.image }}
           tags: |
-            type=raw,value=sha-${{ steps.sha.outputs.short }}
+            type=raw,value=sha-${{ steps.meta-inputs.outputs.short }}
 
       - uses: docker/build-push-action@v7
         with:
