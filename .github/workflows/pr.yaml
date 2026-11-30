@@ -168,15 +168,13 @@ jobs:
             fi
             STATUS=0
             OUTPUT=$(compare -metric AE "$ref" "$gen" "_diffs/$name" 2>&1) || STATUS=$?
-            case "$STATUS:$OUTPUT" in
-              "0:0"|"0:0 (0)")
-                rm -f "_diffs/$name"
-                continue
-                ;;
-            esac
+            if [ "$STATUS" -eq 0 ] && [ "$OUTPUT" = "0 (0)" ]; then
+              rm -f "_diffs/$name"
+              continue
+            fi
 
             DIFF_FOUND=1
-            if [ "$STATUS" -le 1 ] && [ "${OUTPUT%% *}" != "0" ] && [[ "$OUTPUT" =~ ^[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?(\ \([^[:space:]]+\))?$ ]]; then
+            if [ "$STATUS" -le 1 ] && [ "${OUTPUT%% *}" != "0" ] && [[ "$OUTPUT" =~ ^[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?\ \([^[:space:]]+\)$ ]]; then
               echo "::warning::$name: $OUTPUT pixels differ"
             else
               echo "::warning::$name: compare failed (exit $STATUS): ${OUTPUT:-no output}"
