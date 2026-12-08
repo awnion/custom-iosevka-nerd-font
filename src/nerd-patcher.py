@@ -12,10 +12,11 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 
 def patch_fonts(index, ttf_file):
+    build_dir = environ.get("BUILD_DIR", "/build")
     output_dir = environ.get("OUTPUT_DIR", "/output")
     log_file = f"{output_dir}/patch.{index}.log"
     command = [
-        sys.executable, "font-patcher", "-q",
+        sys.executable, path.join(build_dir, "nerd", "font-patcher"), "-q",
         "-s",
         "-l",
         "-c",

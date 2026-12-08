@@ -4,6 +4,8 @@ ARG BUILD_DIR=/build
 
 # Check https://github.com/be5invis/Iosevka/releases for font version
 ARG IOSEVKA_VERSION=34.9.0
+# Check https://github.com/ryanoasis/nerd-fonts/releases for font patcher version
+ARG FONT_PATCHER_VERSION=3.5.1
 
 ################################################################
 
@@ -24,7 +26,8 @@ RUN <<-EOF
         curl \
         fontforge \
         python3-fontforge \
-        ttfautohint
+        ttfautohint \
+        unzip
 EOF
 
 RUN <<-EOF
@@ -53,6 +56,15 @@ EOF
 # These scripts depend only on the pinned Iosevka source, not on the font plan.
 RUN bun run build -- scripts && cp -a .build .build-seed
 
+ARG FONT_PATCHER_VERSION
+WORKDIR ${BUILD_DIR}
+RUN <<-EOF
+    set -ex
+    curl -fSL --retry 3 https://github.com/ryanoasis/nerd-fonts/releases/download/v${FONT_PATCHER_VERSION}/FontPatcher.zip -o FontPatcher.zip
+    unzip -q FontPatcher.zip -d nerd
+    rm -f FontPatcher.zip
+EOF
+
 ################################################################
 
 # Slim runtime image
@@ -80,16 +92,10 @@ COPY --from=builder \
     /usr/lib/*/libgraphite2.so* \
     /usr/lib/
 COPY --from=builder ${BUILD_DIR}/iosevka ${BUILD_DIR}/iosevka
-
-WORKDIR ${BUILD_DIR}/src/glyphs
-COPY --link nerd/glyphs .
+COPY --from=builder ${BUILD_DIR}/nerd ${BUILD_DIR}/nerd
 
 WORKDIR ${BUILD_DIR}
-COPY --link nerd/font-patcher nerd/glyphnames.json ./
-COPY --link nerd/bin ./bin
 COPY --link ./src/nerd-patcher.py .
 RUN chmod +x nerd-patcher.py
-
-WORKDIR ${BUILD_DIR}
 
 ENTRYPOINT ["/bin/bash"]
