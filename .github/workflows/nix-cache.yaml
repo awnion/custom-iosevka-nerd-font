@@ -1,8 +1,21 @@
 name: Nix cache
 
-# PR caches are scoped to their ref; PRs can also restore caches saved on main.
-# Saving the Nix store on main gives each new PR a warm build-font.
-# Forks get the same cache from fork-release.yaml.
+# Save the Nix store cache on main, so that new PRs start with a warm build.
+#
+# Rules for GitHub Actions caches:
+# - A run can restore caches from its own ref and from the default branch (main).
+# - A run cannot restore caches from a different PR.
+# - Without this workflow, the first build-font run of each PR is cold (~4 min).
+#
+# Cache key (see .github/actions/nix-build-font):
+#   nix-v1-Linux-<flake.lock>-<flake.nix + package.nix>-<build plan + VERSION + check script>
+# On a miss, the action restores the first match from these prefixes, in this order:
+#   1. same flake.lock and Nix files (only the build plan changed)
+#   2. same flake.lock
+#   3. any nix-v1-Linux- cache
+#
+# This workflow does not run in forks. In a fork, fork-release.yaml saves the
+# cache on the fork's main. Forks cannot restore caches from this repository.
 
 on:
   workflow_dispatch:
