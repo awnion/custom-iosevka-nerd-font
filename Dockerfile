@@ -3,7 +3,7 @@
 ARG BUILD_DIR=/build
 
 # Check https://github.com/be5invis/Iosevka/releases for font version
-ARG IOSEVKA_VERSION=34.9.0
+ARG IOSEVKA_VERSION=34.9.1
 # Check https://github.com/ryanoasis/nerd-fonts/releases for font patcher version and FontPatcher.zip SHA-256
 ARG FONT_PATCHER_VERSION=3.5.1
 ARG FONT_PATCHER_SHA256=42bcb32145499a35732274c7fc48deb434ad0d2e0e118f98527c1479c6fa251a
