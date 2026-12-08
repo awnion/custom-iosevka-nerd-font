@@ -66,20 +66,12 @@ let
   # Normalize privateBuildPlan to a store file path so both iosevka and
   # check_opentype_features.py always receive a concrete TOML file.
   buildPlanFile =
-    if builtins.isPath privateBuildPlan then
+    if builtins.isAttrs privateBuildPlan then
+      "${(formats.toml { }).generate "private-build-plans.toml" { buildPlans.${fontName} = privateBuildPlan; }}"
+    else if builtins.isPath privateBuildPlan || lib.hasPrefix builtins.storeDir privateBuildPlan then
       "${privateBuildPlan}"
-    else if builtins.isAttrs privateBuildPlan then
-      "${
-        (formats.toml { }).generate "private-build-plans.toml" {
-          buildPlans.${fontName} = privateBuildPlan;
-        }
-      }"
-    else if builtins.isString privateBuildPlan && lib.hasPrefix builtins.storeDir privateBuildPlan then
-      privateBuildPlan
-    else if builtins.isString privateBuildPlan then
-      "${builtins.toFile "private-build-plans.toml" privateBuildPlan}"
     else
-      throw "privateBuildPlan must be a path, TOML string, or attribute set";
+      "${builtins.toFile "private-build-plans.toml" privateBuildPlan}";
 
   # Pre-build Iosevka's plan-independent scripts (packages/*/lib and
   # .build/.verda-build-journal) once per Iosevka version, so changing
@@ -166,21 +158,10 @@ stdenvNoCC.mkDerivation {
     export HOME="$TMPDIR"
     mkdir -p patched
 
-    jobs="''${NIX_BUILD_CORES:-1}"
-    if (( jobs < 1 )); then
-      jobs=1
-    fi
-
+    # Same flags as src/nerd-patcher.py. install/installCheck fail if nothing is produced.
     find "${unpatched}/share/fonts/truetype" -maxdepth 1 -type f -name '*.ttf' -print0 \
-      | xargs -0 -r -P "$jobs" -I {} \
+      | xargs -0 -r -P "$NIX_BUILD_CORES" -I {} \
           nerd-font-patcher -q -s -l -c --careful --makegroups -1 -out patched {}
-
-    shopt -s nullglob
-    ttfs=(patched/*.ttf)
-    if (( ''${#ttfs[@]} == 0 )); then
-      echo "No patched TTF files produced" >&2
-      exit 1
-    fi
 
     runHook postBuild
   '';
@@ -202,45 +183,12 @@ stdenvNoCC.mkDerivation {
   installCheckPhase = ''
     runHook preInstallCheck
 
+    # Nerd Font codepoints: Powerline branch, Devicons, Font Awesome.
     python3 "${./src/check_opentype_features.py}" \
       --build-plan "${buildPlanFile}" \
       --plan "${fontName}" \
+      --require-codepoint E0A0 --require-codepoint E700 --require-codepoint F001 \
       "$out/share/fonts/truetype/${fontName}"/*.ttf
-
-    python3 - "$out/share/fonts/truetype/${fontName}" "${./src/check_opentype_features.py}" <<'PY'
-    import importlib.util
-    import struct
-    import sys
-    from pathlib import Path
-
-    spec = importlib.util.spec_from_file_location("check_opentype_features", sys.argv[2])
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    # Representative Nerd Font codepoints: Powerline branch, Devicons, Font Awesome.
-    required = {0xE0A0, 0xE700, 0xF001}
-    fonts = sorted(Path(sys.argv[1]).glob("*.ttf"))
-    if not fonts:
-        raise SystemExit("No installed TTF files found")
-
-    for font in fonts:
-        cmap = module.table_slice(font.read_bytes(), "cmap")
-        num_tables = struct.unpack_from(">H", cmap, 2)[0]
-        found = set()
-        for i in range(num_tables):
-            _, _, off = struct.unpack_from(">HHI", cmap, 4 + i * 8)
-            fmt = struct.unpack_from(">H", cmap, off)[0]
-            if fmt == 12:
-                ngroups = struct.unpack_from(">I", cmap, off + 12)[0]
-                for g in range(ngroups):
-                    start, end, _ = struct.unpack_from(">III", cmap, off + 16 + g * 12)
-                    for cp in required:
-                        if start <= cp <= end:
-                            found.add(cp)
-        missing = sorted(hex(cp) for cp in required - found)
-        if missing:
-            raise SystemExit(f"{font.name}: missing Nerd Font codepoints: {', '.join(missing)}")
-    PY
 
     runHook postInstallCheck
   '';

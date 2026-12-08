@@ -19,7 +19,9 @@ FONT_NAME=${FONT_NAME:-afio}
 BUILD_PLAN=${BUILD_PLAN:-private-build-plans.toml}
 
 shopt -s failglob
-python3 src/check_opentype_features.py --build-plan "$BUILD_PLAN" --plan "$FONT_NAME" -- "$FONT_DIR"/*.ttf
+python3 src/check_opentype_features.py --build-plan "$BUILD_PLAN" --plan "$FONT_NAME" \
+    --require-codepoint E0A0 --require-codepoint E700 --require-codepoint F001 \
+    -- "$FONT_DIR"/*.ttf
 python3 src/generate_showcase_matrix.py --renderer native --font-dir "$FONT_DIR" --output-dir "$WORK_DIR/generated"
 
 diff_found=0

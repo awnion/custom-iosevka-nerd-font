@@ -78,7 +78,6 @@ if [ -f /nix-cache/nix-cache-info ]; then
     NIX_CONFIG="${NIX_CONFIG}"$'\n'"extra-substituters = file:///nix-cache?trusted=1"
     export NIX_CONFIG
 fi
-nix flake metadata --no-write-lock-file /work
 nix flake check --no-write-lock-file --print-build-logs /work
 nix build --no-write-lock-file --print-build-logs -o /tmp/afio-result /work#default
 ls -la /tmp/afio-result/share/fonts/truetype/afio/

@@ -23,37 +23,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: cachix/install-nix-action@v32
+      - uses: ./.github/actions/nix-build-font
         with:
-          github_access_token: ${{ github.token }}
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-
-      - uses: nix-community/cache-nix-action@v7
-        with:
-          primary-key: nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}-${{ hashFiles('flake.nix', 'package.nix') }}-${{ hashFiles('private-build-plans.toml', 'VERSION', 'src/check_opentype_features.py') }}
-          restore-prefixes-first-match: |
-            nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}-${{ hashFiles('flake.nix', 'package.nix') }}-
-            nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}-
-            nix-v1-${{ runner.os }}-
-          gc-max-store-size-linux: 4G
           purge: true
-          purge-prefixes: |
-            nix-v1-${{ runner.os }}-
-          purge-created: 0
-          purge-primary-key: never
-
-      - name: Build font with Nix
-        run: |
-          nix build --no-write-lock-file --print-build-logs -o _nix-result .#default
-          nix build --no-write-lock-file -o _nix-scripts .#afio.iosevkaScripts
-
-      - name: Package font archive
-        run: |
-          shopt -s failglob
-          mkdir -p _output/fonts
-          install -m 644 "_nix-result/share/fonts/truetype/${FONT_NAME}"/*.ttf _output/fonts/
-          zip -j -X "_output/${FONT_NAME}-$(date +%F).zip" _output/fonts/*.ttf
 
       - name: Publish latest build
         env:
@@ -63,6 +35,7 @@ jobs:
         run: |
           TAG="build-${BUILD_NUMBER}"
           ASSET="_output/${FONT_NAME}-latest.zip"
+          mv _output/"${FONT_NAME}"-*.zip "$ASSET"
           cat > /tmp/release-notes.md <<NOTES
           Build ${BUILD_NUMBER} from commit ${GITHUB_SHA}.
 

@@ -52,7 +52,6 @@ class FlakeDockerTestScriptTests(unittest.TestCase):
         self.assertIn("experimental-features = nix-command flakes", nix_config_arg)
         self.assertIn("sandbox = false", nix_config_arg)
         script = args[-1]
-        self.assertIn("nix flake metadata --no-write-lock-file /work", script)
         self.assertIn("nix flake check --no-write-lock-file --print-build-logs /work", script)
         self.assertIn("nix build --no-write-lock-file --print-build-logs -o /tmp/afio-result /work#default", script)
 

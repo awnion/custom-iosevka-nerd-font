@@ -1,0 +1,32 @@
+name: Nix cache
+
+# PR caches are scoped to their ref; PRs can also restore caches saved on main.
+# Saving the Nix store on main gives each new PR a warm build-font.
+# Forks get the same cache from fork-release.yaml.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: write
+
+env:
+  FONT_NAME: afio
+
+jobs:
+  warm:
+    if: github.event.repository.fork == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ./.github/actions/nix-build-font
+        with:
+          purge: true

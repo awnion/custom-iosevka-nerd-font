@@ -58,39 +58,10 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
 
-      - uses: cachix/install-nix-action@v32
+      - uses: ./.github/actions/nix-build-font
         with:
-          github_access_token: ${{ github.token }}
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-
-      - uses: nix-community/cache-nix-action@v7
-        with:
-          primary-key: nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}-${{ hashFiles('flake.nix', 'package.nix') }}-${{ hashFiles('private-build-plans.toml', 'VERSION', 'src/check_opentype_features.py') }}
-          restore-prefixes-first-match: |
-            nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}-${{ hashFiles('flake.nix', 'package.nix') }}-
-            nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}-
-            nix-v1-${{ runner.os }}-
-          gc-max-store-size-linux: 4G
+          flake-check: true
           purge: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
-          purge-prefixes: |
-            nix-v1-${{ runner.os }}-
-          purge-created: 0
-          purge-primary-key: never
-
-      - name: Validate and build font with Nix
-        run: |
-          nix flake metadata --no-write-lock-file
-          nix flake check --no-write-lock-file --print-build-logs
-          nix build --no-write-lock-file --print-build-logs -o _nix-result .#default
-          nix build --no-write-lock-file -o _nix-scripts .#afio.iosevkaScripts
-
-      - name: Package font archive
-        run: |
-          shopt -s failglob
-          mkdir -p _output/fonts
-          install -m 644 "_nix-result/share/fonts/truetype/${FONT_NAME}"/*.ttf _output/fonts/
-          zip -j -X "_output/${FONT_NAME}-$(date +%F).zip" _output/fonts/*.ttf
 
       - uses: actions/upload-artifact@v7
         with:
@@ -154,24 +125,25 @@ jobs:
           VERDA_CACHE: .cache/verda
         run: ./build.sh
 
-      - name: Check OpenType features
-        run: python3 src/check_opentype_features.py --build-plan private-build-plans.toml --plan "$FONT_NAME" _output/*.ttf
-
       - uses: actions/upload-artifact@v7
         with:
           name: docker-font-build
           path: _output/${{ env.FONT_NAME }}-*.zip
 
   # Both build paths must render pixel-identical showcases against the references.
+  # The two jobs share steps through a YAML anchor and differ only in needs and env.
   visual-check-nix:
     needs: build-font
     runs-on: ubuntu-latest
-    steps:
+    env:
+      FONT_ARTIFACT: font-build
+      VARIANT: nix
+    steps: &visual-check-steps
       - uses: actions/checkout@v6
 
       - uses: actions/download-artifact@v8
         with:
-          name: font-build
+          name: ${{ env.FONT_ARTIFACT }}
           path: _output
 
       - name: Extract fonts
@@ -197,69 +169,28 @@ jobs:
           purge-created: 0
           purge-primary-key: never
 
-      - name: Check OpenType features, render showcases, and diff pixels
+      - name: Check fonts, render showcases, and diff pixels
         run: nix develop --no-write-lock-file --profile _nix-visual .#visual-check --command tests/visual-check.sh _fonts _visual
 
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: visual-diffs-nix
+          name: visual-diffs-${{ env.VARIANT }}
           path: _visual/diffs/
 
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: visual-generated-nix
+          name: visual-generated-${{ env.VARIANT }}
           path: _visual/generated/*.png
 
   visual-check-docker:
     needs: build-image
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: docker-font-build
-          path: _output
-
-      - name: Extract fonts
-        run: |
-          mkdir -p _fonts
-          unzip _output/"${FONT_NAME}"-*.zip -d _fonts/
-
-      - uses: cachix/install-nix-action@v32
-        with:
-          github_access_token: ${{ github.token }}
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-
-      - uses: nix-community/cache-nix-action@v7
-        with:
-          primary-key: nix-visual-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}
-          restore-prefixes-first-match: |
-            nix-visual-v1-${{ runner.os }}-
-          gc-max-store-size-linux: 2G
-          purge: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
-          purge-prefixes: |
-            nix-visual-v1-${{ runner.os }}-
-          purge-created: 0
-          purge-primary-key: never
-
-      - name: Check OpenType features, render showcases, and diff pixels
-        run: nix develop --no-write-lock-file --profile _nix-visual .#visual-check --command tests/visual-check.sh _fonts _visual
-
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: visual-diffs-docker
-          path: _visual/diffs/
-
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: visual-generated-docker
-          path: _visual/generated/*.png
+    env:
+      FONT_ARTIFACT: docker-font-build
+      VARIANT: docker
+    steps: *visual-check-steps
 
   # Required branch-protection check: passes only if both visual checks passed.
   visual-check:

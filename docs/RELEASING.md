@@ -22,6 +22,8 @@
 
 No rebuild happens on merge. All artifacts are reused from the pre-release.
 
+`nix-cache.yaml` builds the Nix package on every push to `main` only to save the Nix store cache, so new PRs start with a warm `build-font`.
+
 ## Release notes
 
 The PR body is used as release notes throughout the pipeline:
