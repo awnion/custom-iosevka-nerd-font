@@ -21,7 +21,9 @@ class PatcherTests(unittest.TestCase):
         fonts.mkdir(parents=True)
         for name in inputs:
             (fonts / name).write_bytes(b"test font")
-        (root / "font-patcher").write_text(patcher)
+        patcher_dir = root / "nerd"
+        patcher_dir.mkdir()
+        (patcher_dir / "font-patcher").write_text(patcher)
         result = subprocess.run(
             [sys.executable, str(WRAPPER)],
             cwd=root,
