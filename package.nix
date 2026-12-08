@@ -1,6 +1,8 @@
 {
   lib,
   stdenvNoCC,
+  fetchFromGitHub,
+  fetchNpmDeps,
   formats,
   iosevka,
   nerd-font-patcher,
@@ -8,8 +10,38 @@
   privateBuildPlan ? ./private-build-plans.toml,
   fontName ? "afio",
   version ? lib.strings.trim (builtins.readFile ./VERSION),
+  # Iosevka release to build, independent of the nixpkgs Iosevka version.
+  # Keep in sync with IOSEVKA_VERSION in the Dockerfile; showcase references
+  # in docs/imgs/generated depend on it. Bump all three values together.
+  iosevkaVersion ? "34.9.0",
+  iosevkaHash ? "sha256-JJBsmUtWv8n4IO2AleO/Z1CI2Vbpc1JcwfwJMEUzkLU=",
+  iosevkaNpmDepsHash ? "sha256-KtmL12yQUwCUCjNL6MhClbjuB4oXvYSCqBqau1CO+ss=",
 }:
 let
+  iosevkaSrc = fetchFromGitHub {
+    owner = "be5invis";
+    repo = "iosevka";
+    tag = "v${iosevkaVersion}";
+    hash = iosevkaHash;
+  };
+
+  # npmConfigHook requires an exact package-lock.json match, and Iosevka's
+  # lockfile embeds its own version, so nixpkgs' npmDeps cannot be reused.
+  iosevkaNpmDeps = fetchNpmDeps {
+    name = "iosevka-${iosevkaVersion}-npm-deps";
+    src = iosevkaSrc;
+    hash = iosevkaNpmDepsHash;
+  };
+
+  # nixpkgs Iosevka build recipe with source and npm cache pinned to iosevkaVersion.
+  pinnedIosevka =
+    drv:
+    drv.overrideAttrs {
+      version = iosevkaVersion;
+      src = iosevkaSrc;
+      npmDeps = iosevkaNpmDeps;
+    };
+
   # Normalize privateBuildPlan to a store file path so both iosevka and
   # check_opentype_features.py always receive a concrete TOML file.
   buildPlanFile =
@@ -29,16 +61,17 @@ let
       throw "privateBuildPlan must be a path, TOML string, or attribute set";
 
   # Pre-build Iosevka's plan-independent scripts (packages/*/lib and
-  # .build/.verda-build-journal) once per nixpkgs Iosevka version, so changing
+  # .build/.verda-build-journal) once per Iosevka version, so changing
   # private-build-plans.toml skips the ~1 min `scripts` build when cached.
   iosevkaScripts =
-    (iosevka.override {
-      privateBuildPlan = null;
-      set = null;
-    }).overrideAttrs
+    (pinnedIosevka (
+      iosevka.override {
+        privateBuildPlan = null;
+        set = null;
+      }
+    )).overrideAttrs
       {
         pname = "iosevka-scripts";
-        npmDeps = iosevka.npmDeps;
         dontFixup = true;
         buildPhase = ''
           export HOME=$TMPDIR
@@ -72,14 +105,14 @@ let
       };
 
   unpatched =
-    (iosevka.override {
-      privateBuildPlan = buildPlanFile;
-      set = fontName;
-    }).overrideAttrs
+    (pinnedIosevka (
+      iosevka.override {
+        privateBuildPlan = buildPlanFile;
+        set = fontName;
+      }
+    )).overrideAttrs
       (old: {
         pname = fontName;
-        # Reuse upstream nixpkgs iosevka's npmDeps so cache.nixos.org substitutes it.
-        npmDeps = iosevka.npmDeps;
         postConfigure = (old.postConfigure or "") + ''
           mkdir -p .build
           cp -a "${iosevkaScripts}/.build/." .build/
