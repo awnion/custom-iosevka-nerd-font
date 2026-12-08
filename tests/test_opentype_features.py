@@ -82,10 +82,11 @@ def gsub(features):
     return struct.pack(">5H", 1, 0, 0, 10, 0) + struct.pack(">H", len(features)) + records
 
 
-def cmap_format4(ranges, glyphs=None):
+def cmap_format4(ranges, glyphs=None, deltas=None):
     """Format 4 cmap. glyphs maps a range index to the glyph IDs of its codepoints;
-    those ranges use idRangeOffset and glyphIdArray, the others use idDelta 0."""
-    glyphs = glyphs or {}
+    those ranges use idRangeOffset and glyphIdArray. deltas maps a range index to
+    its idDelta (default 0)."""
+    glyphs, deltas = glyphs or {}, deltas or {}
     segments = [*ranges, (0xFFFF, 0xFFFF)]
     n = len(segments)
     range_offsets, glyph_array = [], []
@@ -101,7 +102,7 @@ def cmap_format4(ranges, glyphs=None):
         + b"".join(struct.pack(">H", end) for _, end in segments)
         + b"\0\0"
         + b"".join(struct.pack(">H", start) for start, _ in segments)
-        + b"\0\0" * n
+        + b"".join(struct.pack(">H", deltas.get(index, 0) & 0xFFFF) for index in range(n))
         + b"".join(struct.pack(">H", offset) for offset in range_offsets)
         + b"".join(struct.pack(">H", glyph) for glyph in glyph_array)
     )
@@ -149,6 +150,22 @@ class CmapCodepointTests(unittest.TestCase):
 
     def test_format4_notdef_inside_segment_fails(self):
         result = self.check(cmap_format4([(0xE0A0, 0xE0A2)], {0: [5, 0, 7]}), "E0A0", "E0A1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("missing cmap codepoint(s): U+E0A1", result.stderr)
+        self.assertNotIn("U+E0A0", result.stderr)
+
+    def test_format4_delta_wraps_to_notdef(self):
+        # idDelta -0xE0A0: U+E0A0 maps to glyph 0, U+E0A1 to glyph 1 (mod 65536).
+        result = self.check(cmap_format4([(0xE0A0, 0xE0A1)], deltas={0: -0xE0A0}), "E0A0", "E0A1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("missing cmap codepoint(s): U+E0A0", result.stderr)
+        self.assertNotIn("U+E0A1", result.stderr)
+
+    def test_format4_glyph_array_with_delta(self):
+        # idDelta applies to nonzero glyphIdArray entries only: 5 + 10 = 15, 0 stays 0.
+        result = self.check(
+            cmap_format4([(0xE0A0, 0xE0A1)], {0: [5, 0]}, deltas={0: 10}), "E0A0", "E0A1"
+        )
         self.assertEqual(result.returncode, 1)
         self.assertIn("missing cmap codepoint(s): U+E0A1", result.stderr)
         self.assertNotIn("U+E0A0", result.stderr)
