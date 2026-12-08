@@ -7,6 +7,7 @@ _output.*
 result
 _nix-result
 _nix-scripts
+_nix-visual
 
 .verda-cache
 .nix-cache

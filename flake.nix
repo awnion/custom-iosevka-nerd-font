@@ -40,6 +40,20 @@
         afio-font = final.callPackage ./package.nix { };
       };
 
+      devShells = forAllSystems (
+        { pkgs, ... }:
+        {
+          visual-check = pkgs.mkShellNoCC {
+            packages = [
+              pkgs.fontconfig
+              pkgs.imagemagick
+              pkgs.librsvg
+              pkgs.python3
+            ];
+          };
+        }
+      );
+
       checks = forAllSystems (
         { pkgs, system }:
         {

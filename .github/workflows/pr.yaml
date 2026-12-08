@@ -140,58 +140,57 @@ jobs:
           mkdir -p _fonts
           unzip _output/"${FONT_NAME}"-*.zip -d _fonts/
 
-      - name: Check OpenType features
-        run: python3 src/check_opentype_features.py --build-plan private-build-plans.toml --plan "$FONT_NAME" _fonts/*.ttf
-
-      - uses: docker/setup-buildx-action@v4
-
-      - name: Build showcase renderer
-        uses: docker/build-push-action@v7
+      - uses: cachix/install-nix-action@v32
         with:
-          context: .
-          file: Dockerfile.showcase
-          platforms: linux/amd64
-          load: true
-          tags: afio-showcase:ci
-          cache-from: type=gha,scope=showcase
-          cache-to: type=gha,scope=showcase,mode=max
+          github_access_token: ${{ github.token }}
+          extra_nix_config: |
+            experimental-features = nix-command flakes
 
-      - name: Generate showcase PNGs
-        env:
-          SHOWCASE_IMAGE: afio-showcase:ci
-        run: python3 src/generate_showcase_matrix.py --font-dir _fonts --output-dir _generated
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-visual-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}
+          restore-prefixes-first-match: |
+            nix-visual-v1-${{ runner.os }}-
+          gc-max-store-size-linux: 2G
+          purge: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          purge-prefixes: |
+            nix-visual-v1-${{ runner.os }}-
+          purge-created: 0
+          purge-primary-key: never
 
-      - name: Install imagemagick
-        run: sudo apt-get update -yqq && sudo apt-get install -yqq imagemagick
-
-      - name: Pixel diff with reference
+      - name: Check OpenType features, render showcases, and diff pixels
         run: |
-          DIFF_FOUND=0
-          mkdir -p _diffs
-          for ref in docs/imgs/generated/*.png; do
-            name=$(basename "$ref")
-            gen="_generated/$name"
-            if [ ! -f "$gen" ]; then
-              echo "::error::Missing generated file: $name"
-              DIFF_FOUND=1
-              continue
+          nix develop --no-write-lock-file --profile _nix-visual .#visual-check --command bash -euo pipefail -c '
+            python3 src/check_opentype_features.py --build-plan private-build-plans.toml --plan "$FONT_NAME" _fonts/*.ttf
+            python3 src/generate_showcase_matrix.py --renderer native --font-dir _fonts --output-dir _generated
+
+            DIFF_FOUND=0
+            mkdir -p _diffs
+            for ref in docs/imgs/generated/*.png; do
+              name=$(basename "$ref")
+              gen="_generated/$name"
+              if [ ! -f "$gen" ]; then
+                echo "::error::Missing generated file: $name"
+                DIFF_FOUND=1
+                continue
+              fi
+              STATUS=0
+              OUTPUT=$(magick compare -metric AE "$ref" "$gen" "_diffs/$name" 2>&1) || STATUS=$?
+              if [ "$STATUS" -eq 0 ] && [ "$OUTPUT" = "0 (0)" ]; then
+                rm -f "_diffs/$name"
+              elif [ "$STATUS" -le 1 ] && [[ "$OUTPUT" == [0-9]*\ \(*\) ]] && [ "${OUTPUT%% *}" != "0" ]; then
+                echo "::warning::$name: $OUTPUT pixels differ"
+                DIFF_FOUND=1
+              else
+                echo "::warning::$name: compare failed (exit $STATUS): ${OUTPUT:-no output}"
+                DIFF_FOUND=1
+              fi
+            done
+            if [ "$DIFF_FOUND" -eq 1 ]; then
+              echo "::error::Visual regression detected"
+              exit 1
             fi
-            STATUS=0
-            OUTPUT=$(compare -metric AE "$ref" "$gen" "_diffs/$name" 2>&1) || STATUS=$?
-            if [ "$STATUS" -eq 0 ] && [ "$OUTPUT" = "0 (0)" ]; then
-              rm -f "_diffs/$name"
-            elif [ "$STATUS" -le 1 ] && [[ "$OUTPUT" == [0-9]*\ \(*\) ]] && [ "${OUTPUT%% *}" != "0" ]; then
-              echo "::warning::$name: $OUTPUT pixels differ"
-              DIFF_FOUND=1
-            else
-              echo "::warning::$name: compare failed (exit $STATUS): ${OUTPUT:-no output}"
-              DIFF_FOUND=1
-            fi
-          done
-          if [ "$DIFF_FOUND" -eq 1 ]; then
-            echo "::error::Visual regression detected"
-            exit 1
-          fi
+          '
 
       - uses: actions/upload-artifact@v7
         if: failure()
