@@ -162,13 +162,14 @@ class CmapCodepointTests(unittest.TestCase):
         self.assertNotIn("U+E0A1", result.stderr)
 
     def test_format4_glyph_array_with_delta(self):
-        # idDelta applies to nonzero glyphIdArray entries only: 5 + 10 = 15, 0 stays 0.
+        # idDelta -5 applies to nonzero glyphIdArray entries only:
+        # 5 -> 0 (.notdef), 0 stays 0, 7 -> 2.
         result = self.check(
-            cmap_format4([(0xE0A0, 0xE0A1)], {0: [5, 0]}, deltas={0: 10}), "E0A0", "E0A1"
+            cmap_format4([(0xE0A0, 0xE0A2)], {0: [5, 0, 7]}, deltas={0: -5}), "E0A0", "E0A1", "E0A2"
         )
         self.assertEqual(result.returncode, 1)
-        self.assertIn("missing cmap codepoint(s): U+E0A1", result.stderr)
-        self.assertNotIn("U+E0A0", result.stderr)
+        self.assertIn("missing cmap codepoint(s): U+E0A0, U+E0A1", result.stderr)
+        self.assertNotIn("U+E0A2", result.stderr)
 
     def test_format12_notdef_glyph_fails(self):
         result = self.check(cmap_format12([(0xF001, 0xF002)], start_glyph=0), "F001", "F002")
