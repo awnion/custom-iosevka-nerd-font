@@ -8,7 +8,7 @@
 
 3. **Open a PR** - the `pr.yaml` workflow runs automatically:
    - `rc-checks` validates that `VERSION` matches the branch name
-   - `build-font` builds the Docker image (tagged with commit SHA) and compiles the font inside it
+   - `build-font` validates the Nix flake and compiles + patches the font with Nix (using the GitHub Actions Nix store cache)
    - `visual-check` generates showcase PNGs and compares them pixel-by-pixel against reference images
    - `prerelease` creates a pre-release tag `v0.0.18-rc.{run_number}` and publishes artifacts to GitHub Releases
 
@@ -17,7 +17,6 @@
    - Downloads artifacts from the pre-release
    - Creates a final tag `v0.0.18` on the merge commit
    - Renames the ZIP to `afio-0.0.18.zip` and publishes a GitHub Release
-   - Re-tags the Docker image with the version and `latest`
 
 No rebuild happens on merge. All artifacts are reused from the pre-release.
 

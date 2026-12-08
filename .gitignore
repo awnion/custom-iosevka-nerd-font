@@ -5,6 +5,8 @@
 _output
 _output.*
 result
+_nix-result
+_nix-scripts
 
 .verda-cache
 .nix-cache

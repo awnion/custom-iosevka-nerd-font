@@ -28,16 +28,77 @@ let
     else
       throw "privateBuildPlan must be a path, TOML string, or attribute set";
 
+  # Pre-build Iosevka's plan-independent scripts (packages/*/lib and
+  # .build/.verda-build-journal) once per nixpkgs Iosevka version, so changing
+  # private-build-plans.toml skips the ~1 min `scripts` build when cached.
+  iosevkaScripts =
+    (iosevka.override {
+      privateBuildPlan = null;
+      set = null;
+    }).overrideAttrs
+      {
+        pname = "iosevka-scripts";
+        npmDeps = iosevka.npmDeps;
+        dontFixup = true;
+        buildPhase = ''
+          export HOME=$TMPDIR
+          runHook preBuild
+
+          npm run build --no-update-notifier -- scripts --jCmd=$NIX_BUILD_CORES --verbosity=9 | cat
+
+          runHook postBuild
+        '';
+        installPhase = ''
+          runHook preInstall
+
+          mkdir -p "$out/.build"
+          cp -a .build/. "$out/.build/"
+          for libdir in packages/*/lib; do
+            if [ -d "$libdir" ]; then
+              mkdir -p "$out/$libdir"
+              cp -a "$libdir/." "$out/$libdir/"
+            fi
+          done
+
+          # Make the Verda journal relocatable across sandbox, Docker, and macOS build dirs.
+          node -e '
+            const fs = require("node:fs");
+            const p = process.argv[1];
+            fs.writeFileSync(p, fs.readFileSync(p, "utf8").replaceAll(process.cwd(), "@IOSEVKA_BUILD_PWD@"));
+          ' "$out/.build/.verda-build-journal"
+
+          runHook postInstall
+        '';
+      };
+
   unpatched =
     (iosevka.override {
       privateBuildPlan = buildPlanFile;
       set = fontName;
     }).overrideAttrs
-      {
+      (old: {
         pname = fontName;
         # Reuse upstream nixpkgs iosevka's npmDeps so cache.nixos.org substitutes it.
         npmDeps = iosevka.npmDeps;
-      };
+        postConfigure = (old.postConfigure or "") + ''
+          mkdir -p .build
+          cp -a "${iosevkaScripts}/.build/." .build/
+          for libdir in "${iosevkaScripts}"/packages/*/lib; do
+            if [ -d "$libdir" ]; then
+              rel="''${libdir#"${iosevkaScripts}/"}"
+              mkdir -p "$rel"
+              cp -a "$libdir/." "$rel/"
+            fi
+          done
+          chmod -R u+w .build packages
+
+          node -e '
+            const fs = require("node:fs");
+            const p = ".build/.verda-build-journal";
+            fs.writeFileSync(p, fs.readFileSync(p, "utf8").replaceAll("@IOSEVKA_BUILD_PWD@", process.cwd()));
+          '
+        '';
+      });
 in
 stdenvNoCC.mkDerivation {
   pname = "${fontName}-font";
@@ -137,7 +198,7 @@ stdenvNoCC.mkDerivation {
   '';
 
   passthru = {
-    inherit unpatched;
+    inherit unpatched iosevkaScripts;
   };
 
   meta = {

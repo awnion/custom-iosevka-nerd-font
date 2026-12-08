@@ -9,10 +9,9 @@ concurrency:
 
 permissions:
   contents: write
-  packages: write
+  actions: write
 
 env:
-  REGISTRY: ghcr.io
   FONT_NAME: afio
 
 jobs:
@@ -21,24 +20,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: python3 -m unittest discover -s tests -v
-
-  nix-flake:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Restore nix binary cache
-        uses: actions/cache@v5
-        with:
-          path: .nix-cache
-          key: nix-v1-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'package.nix', 'private-build-plans.toml', 'VERSION', 'src/check_opentype_features.py') }}
-          restore-keys: |
-            nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}-
-
-      - name: Test flake.nix in Docker
-        env:
-          NIX_CACHE: .nix-cache
-        run: ./tests/test-flake.sh
 
   rc-checks:
     if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'v') && endsWith(github.head_ref, '-rc')
@@ -75,64 +56,67 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
 
-      - uses: docker/setup-buildx-action@v4
-
-      - uses: docker/login-action@v4
-        if: github.event.pull_request.head.repo.full_name == github.repository
+      - uses: cachix/install-nix-action@v32
         with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          github_access_token: ${{ github.token }}
+          extra_nix_config: |
+            experimental-features = nix-command flakes
 
-      - id: meta-inputs
-        env:
-          SHA: ${{ github.event.pull_request.head.sha }}
-          REPOSITORY: ${{ github.repository }}
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}-${{ hashFiles('flake.nix', 'package.nix') }}-${{ hashFiles('private-build-plans.toml', 'VERSION', 'src/check_opentype_features.py') }}
+          restore-prefixes-first-match: |
+            nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}-${{ hashFiles('flake.nix', 'package.nix') }}-
+            nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}-
+            nix-v1-${{ runner.os }}-
+          gc-max-store-size-linux: 4G
+          purge: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          purge-prefixes: |
+            nix-v1-${{ runner.os }}-
+          purge-created: 0
+          purge-primary-key: never
+
+      - name: Validate and build font with Nix
         run: |
-          echo "short=${SHA::7}" >> "$GITHUB_OUTPUT"
-          echo "image=${REGISTRY}/$(printf '%s' "$REPOSITORY" | LC_ALL=C tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+          nix flake metadata --no-write-lock-file
+          nix flake check --no-write-lock-file --print-build-logs
+          nix build --no-write-lock-file --print-build-logs -o _nix-result .#default
+          nix build --no-write-lock-file -o _nix-scripts .#afio.iosevkaScripts
 
-      - id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ steps.meta-inputs.outputs.image }}
-          tags: |
-            type=raw,value=sha-${{ steps.meta-inputs.outputs.short }}
+      - name: Package font archive
+        run: |
+          python3 - "$FONT_NAME" <<'PY'
+          from datetime import date
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+          import sys
 
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          load: true
-          push: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
-          tags: ${{ steps.meta.outputs.tags }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          font_name = sys.argv[1]
+          font_dir = Path("_nix-result/share/fonts/truetype") / font_name
+          ttfs = sorted(font_dir.glob("*.ttf"))
+          if not ttfs:
+              raise SystemExit(f"No TTF files found in {font_dir}")
 
-      - name: Restore verda cache
-        uses: actions/cache@v5
-        with:
-          path: .verda-cache
-          key: verda-v2-${{ runner.os }}-${{ hashFiles('Dockerfile') }}-${{ hashFiles('private-build-plans.toml') }}
-          restore-keys: |
-            verda-v2-${{ runner.os }}-${{ hashFiles('Dockerfile') }}-
-
-      - name: Build font
-        env:
-          IMAGE_REF: ${{ steps.meta.outputs.tags }}
-          VERDA_CACHE: .verda-cache
-        run: ./build.sh
+          out_dir = Path("_output")
+          out_dir.mkdir(exist_ok=True)
+          zip_path = out_dir / f"{font_name}-{date.today():%Y-%m-%d}.zip"
+          with ZipFile(zip_path, "w", compression=ZIP_DEFLATED, compresslevel=6) as archive:
+              for ttf in ttfs:
+                  print(f"{ttf} --> {zip_path}")
+                  archive.write(ttf, ttf.name)
+          PY
 
       - uses: actions/upload-artifact@v7
         with:
           name: font-build
           path: _output/${{ env.FONT_NAME }}-*.zip
 
-  # Keep the required image check: build-font builds and pushes the image too.
+  # Keep the required branch-protection check name while builds run via Nix.
   build-image:
     needs: build-font
     runs-on: ubuntu-latest
     steps:
-      - run: echo "Image and font build succeeded"
+      - run: echo "Nix font build succeeded"
 
   visual-check:
     needs: build-font
@@ -217,7 +201,7 @@ jobs:
 
   prerelease:
     if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'v') && endsWith(github.head_ref, '-rc')
-    needs: [rc-checks, visual-check, wrapper-tests, nix-flake]
+    needs: [rc-checks, visual-check, wrapper-tests]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6

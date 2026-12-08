@@ -83,7 +83,8 @@ nix flake check --no-write-lock-file --print-build-logs /work
 nix build --no-write-lock-file --print-build-logs -o /tmp/afio-result /work#default
 ls -la /tmp/afio-result/share/fonts/truetype/afio/
 if [ -d /nix-cache ]; then
-    nix copy --to file:///nix-cache /tmp/afio-result
+    nix build --no-write-lock-file -o /tmp/afio-scripts /work#afio.iosevkaScripts
+    nix copy --to file:///nix-cache /tmp/afio-result /tmp/afio-scripts
 fi
 if [ -d /out ]; then
     cp -f /tmp/afio-result/share/fonts/truetype/afio/*.ttf /out/

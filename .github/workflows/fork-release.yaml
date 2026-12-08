@@ -11,6 +11,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: write
 
 env:
   FONT_NAME: afio
@@ -22,30 +23,52 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: docker/setup-buildx-action@v4
-
-      - name: Build local image
-        uses: docker/build-push-action@v7
+      - uses: cachix/install-nix-action@v32
         with:
-          context: .
-          load: true
-          tags: afio-builder:local
-          cache-from: type=gha,scope=fork-builder
-          cache-to: type=gha,scope=fork-builder,mode=max
+          github_access_token: ${{ github.token }}
+          extra_nix_config: |
+            experimental-features = nix-command flakes
 
-      - name: Restore verda cache
-        uses: actions/cache@v5
+      - uses: nix-community/cache-nix-action@v7
         with:
-          path: .verda-cache
-          key: verda-v2-${{ runner.os }}-${{ hashFiles('Dockerfile') }}-${{ hashFiles('private-build-plans.toml') }}
-          restore-keys: |
-            verda-v2-${{ runner.os }}-${{ hashFiles('Dockerfile') }}-
+          primary-key: nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}-${{ hashFiles('flake.nix', 'package.nix') }}-${{ hashFiles('private-build-plans.toml', 'VERSION', 'src/check_opentype_features.py') }}
+          restore-prefixes-first-match: |
+            nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}-${{ hashFiles('flake.nix', 'package.nix') }}-
+            nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}-
+            nix-v1-${{ runner.os }}-
+          gc-max-store-size-linux: 4G
+          purge: true
+          purge-prefixes: |
+            nix-v1-${{ runner.os }}-
+          purge-created: 0
+          purge-primary-key: never
 
-      - name: Build font
-        env:
-          IMAGE_REF: afio-builder:local
-          VERDA_CACHE: .verda-cache
-        run: ./build.sh
+      - name: Build font with Nix
+        run: |
+          nix build --no-write-lock-file --print-build-logs -o _nix-result .#default
+          nix build --no-write-lock-file -o _nix-scripts .#afio.iosevkaScripts
+
+      - name: Package font archive
+        run: |
+          python3 - "$FONT_NAME" <<'PY'
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+          import sys
+
+          font_name = sys.argv[1]
+          font_dir = Path("_nix-result/share/fonts/truetype") / font_name
+          ttfs = sorted(font_dir.glob("*.ttf"))
+          if not ttfs:
+              raise SystemExit(f"No TTF files found in {font_dir}")
+
+          out_dir = Path("_output")
+          out_dir.mkdir(exist_ok=True)
+          zip_path = out_dir / f"{font_name}-latest.zip"
+          with ZipFile(zip_path, "w", compression=ZIP_DEFLATED, compresslevel=6) as archive:
+              for ttf in ttfs:
+                  print(f"{ttf} --> {zip_path}")
+                  archive.write(ttf, ttf.name)
+          PY
 
       - name: Publish latest build
         env:
@@ -55,7 +78,6 @@ jobs:
         run: |
           TAG="build-${BUILD_NUMBER}"
           ASSET="_output/${FONT_NAME}-latest.zip"
-          mv _output/"${FONT_NAME}"-*.zip "$ASSET"
           cat > /tmp/release-notes.md <<NOTES
           Build ${BUILD_NUMBER} from commit ${GITHUB_SHA}.
 
@@ -71,11 +93,3 @@ jobs:
             --title "Latest build ${BUILD_NUMBER}" \
             --latest \
             --notes-file /tmp/release-notes.md
-
-      - name: Upload patch logs on failure
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: patch-logs
-          path: _output/patch.*.log
-          if-no-files-found: ignore
