@@ -163,8 +163,8 @@ jobs:
           path: _output/${{ env.FONT_NAME }}-*.zip
 
   # Both build paths must render pixel-identical showcases against the references.
-  visual-check:
-    needs: [build-font, build-image]
+  visual-check-nix:
+    needs: build-font
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -172,19 +172,12 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: font-build
-          path: _output/nix
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: docker-font-build
-          path: _output/docker
+          path: _output
 
       - name: Extract fonts
         run: |
-          for build in nix docker; do
-            mkdir -p "_fonts/$build"
-            unzip _output/"$build"/"${FONT_NAME}"-*.zip -d "_fonts/$build/"
-          done
+          mkdir -p _fonts
+          unzip _output/"${FONT_NAME}"-*.zip -d _fonts/
 
       - uses: cachix/install-nix-action@v32
         with:
@@ -205,54 +198,81 @@ jobs:
           purge-primary-key: never
 
       - name: Check OpenType features, render showcases, and diff pixels
+        run: nix develop --no-write-lock-file --profile _nix-visual .#visual-check --command tests/visual-check.sh _fonts _visual
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: visual-diffs-nix
+          path: _visual/diffs/
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: visual-generated-nix
+          path: _visual/generated/*.png
+
+  visual-check-docker:
+    needs: build-image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: docker-font-build
+          path: _output
+
+      - name: Extract fonts
         run: |
-          nix develop --no-write-lock-file --profile _nix-visual .#visual-check --command bash -euo pipefail -c '
-            DIFF_FOUND=0
-            for build in nix docker; do
-              echo "::group::$build fonts"
-              python3 src/check_opentype_features.py --build-plan private-build-plans.toml --plan "$FONT_NAME" "_fonts/$build"/*.ttf
-              python3 src/generate_showcase_matrix.py --renderer native --font-dir "_fonts/$build" --output-dir "_generated/$build"
+          mkdir -p _fonts
+          unzip _output/"${FONT_NAME}"-*.zip -d _fonts/
 
-              mkdir -p "_diffs/$build"
-              for ref in docs/imgs/generated/*.png; do
-                name=$(basename "$ref")
-                gen="_generated/$build/$name"
-                if [ ! -f "$gen" ]; then
-                  echo "::error::$build: missing generated file: $name"
-                  DIFF_FOUND=1
-                  continue
-                fi
-                STATUS=0
-                OUTPUT=$(magick compare -metric AE "$ref" "$gen" "_diffs/$build/$name" 2>&1) || STATUS=$?
-                if [ "$STATUS" -eq 0 ] && [ "$OUTPUT" = "0 (0)" ]; then
-                  rm -f "_diffs/$build/$name"
-                elif [ "$STATUS" -le 1 ] && [[ "$OUTPUT" == [0-9]*\ \(*\) ]] && [ "${OUTPUT%% *}" != "0" ]; then
-                  echo "::warning::$build: $name: $OUTPUT pixels differ"
-                  DIFF_FOUND=1
-                else
-                  echo "::warning::$build: $name: compare failed (exit $STATUS): ${OUTPUT:-no output}"
-                  DIFF_FOUND=1
-                fi
-              done
-              echo "::endgroup::"
-            done
-            if [ "$DIFF_FOUND" -eq 1 ]; then
-              echo "::error::Visual regression detected"
-              exit 1
-            fi
-          '
+      - uses: cachix/install-nix-action@v32
+        with:
+          github_access_token: ${{ github.token }}
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-visual-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}
+          restore-prefixes-first-match: |
+            nix-visual-v1-${{ runner.os }}-
+          gc-max-store-size-linux: 2G
+          purge: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          purge-prefixes: |
+            nix-visual-v1-${{ runner.os }}-
+          purge-created: 0
+          purge-primary-key: never
+
+      - name: Check OpenType features, render showcases, and diff pixels
+        run: nix develop --no-write-lock-file --profile _nix-visual .#visual-check --command tests/visual-check.sh _fonts _visual
 
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: visual-diffs
-          path: _diffs/
+          name: visual-diffs-docker
+          path: _visual/diffs/
 
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: visual-generated
-          path: _generated/*/*.png
+          name: visual-generated-docker
+          path: _visual/generated/*.png
+
+  # Required branch-protection check: passes only if both visual checks passed.
+  visual-check:
+    if: always()
+    needs: [visual-check-nix, visual-check-docker]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NIX_RESULT: ${{ needs.visual-check-nix.result }}
+          DOCKER_RESULT: ${{ needs.visual-check-docker.result }}
+        run: |
+          echo "nix: $NIX_RESULT, docker: $DOCKER_RESULT"
+          [ "$NIX_RESULT" = success ] && [ "$DOCKER_RESULT" = success ]
 
   prerelease:
     if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'v') && endsWith(github.head_ref, '-rc')

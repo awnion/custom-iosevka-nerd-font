@@ -10,7 +10,7 @@
    - `rc-checks` validates that `VERSION` matches the branch name
    - `build-font` validates the Nix flake and compiles + patches the font with Nix (using the GitHub Actions Nix store cache); these fonts are the release artifacts
    - `build-image` keeps the alternative Docker path working: builds the image (pushed as `sha-<commit>`) and runs `build.sh`; its fonts are verified but not released
-   - `visual-check` renders showcase PNGs from both the Nix and Docker fonts and requires a pixel-exact match with the reference images
+   - `visual-check-nix` and `visual-check-docker` run in parallel: each renders showcase PNGs from its build's fonts (`tests/visual-check.sh`) and requires a pixel-exact match with the reference images; `visual-check` passes only if both pass
    - `prerelease` creates a pre-release tag `v0.0.18-rc.{run_number}` and publishes artifacts to GitHub Releases
 
 4. **Merge the PR into main** - the `release.yaml` workflow runs automatically:
