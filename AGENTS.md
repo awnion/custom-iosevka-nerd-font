@@ -12,7 +12,7 @@
 - Preserve unrelated user changes.
 - Do not push or force-push without an explicit request. Publishing tags, releases, or images also requires an explicit request.
 - Edit sources, then regenerate artifacts. Never hand-edit showcase references in `docs/imgs/generated/`.
-- Keep build outputs and caches out of commits. Preserve existing outputs before running `build.sh`: **it deletes `_output`**.
+- Keep build outputs and caches out of commits. Keep local caches and scratch results under `.cache/` (`.cache/verda`, `.cache/nix`, `.cache/output/<label>`), not in new root directories. `build.sh` **deletes `_output`**: move a result you still need to `.cache/output/<label>` first.
 - Keep shell paths quoted and handle spaces and leading dashes. Preserve build-plan content hashing for the Iosevka `dist` cache; sharing it across different plans can package obsolete fonts.
 
 ## Validation
@@ -22,7 +22,8 @@ Run checks appropriate to the change. Report what passed and what could not be v
 | Change | Check |
 | --- | --- |
 | Python or shell behavior | `uv run python -m unittest discover -s tests -v` |
-| Font plan, builder, or patcher | Full font build: `VERDA_CACHE=.verda-cache ./build.sh` |
+| Nix flake or packaging | `NIX_CACHE=.cache/nix ./tests/test-flake.sh` (runs `nixos/nix` in Docker) |
+| Font plan, builder, or patcher | Full font build: `VERDA_CACHE=.cache/verda ./build.sh` |
 | Generated fonts | Run `src/check_opentype_features.py` against the built TTFs and the selected build plan |
 | Glyphs or showcase rendering | Regenerate with `src/generate_showcase_matrix.py`, inspect the images, and compare against committed references |
 | Documentation only | Check accuracy, links, and formatting; no font build needed |

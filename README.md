@@ -26,6 +26,33 @@ This repo is two things in one:
 brew install --cask awnion/tap/font-afio
 ```
 
+### Install (Nix / NixOS)
+
+Build directly with Nix flakes:
+
+```bash
+nix build github:awnion/custom-iosevka-nerd-font
+```
+
+Or add the flake input to your NixOS / Home Manager configuration:
+
+```nix
+# flake.nix
+inputs.afio.url = "github:awnion/custom-iosevka-nerd-font";
+
+# configuration.nix
+fonts.packages = [ inputs.afio.packages.${pkgs.stdenv.hostPlatform.system}.default ];
+```
+
+To customize the build plan in Nix, override `privateBuildPlan` (path, TOML string, or Nix attrset) and `fontName`:
+
+```nix
+inputs.afio.packages.${pkgs.stdenv.hostPlatform.system}.default.override {
+  privateBuildPlan = ./private-build-plans.toml;
+  fontName = "afio";
+}
+```
+
 ### Install (manual)
 
 Grab the latest build from [releases](https://github.com/awnion/custom-iosevka-nerd-font/releases).
@@ -85,10 +112,16 @@ Every successful build from a push to `main` in a fork creates a numbered releas
 ### Option B: Local Docker build
 
 ```bash
-VERDA_CACHE=.verda-cache ./build.sh
+VERDA_CACHE=.cache/verda ./build.sh
 ```
 
 Fonts will be in `_output` dir.
+
+To test the Nix flake locally inside Docker (without installing Nix or NixOS):
+
+```bash
+NIX_CACHE=.cache/nix ./tests/test-flake.sh
+```
 
 ---
 

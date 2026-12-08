@@ -17,14 +17,17 @@ Requires: docker
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from xml.sax.saxutils import escape as xml_escape
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -114,6 +117,12 @@ def parse_args() -> argparse.Namespace:
         default=2.0,
         help="Scale factor for generated PNG previews. Default: 2.0",
     )
+    parser.add_argument(
+        "--renderer",
+        choices=("docker", "native"),
+        default="docker",
+        help="How to run rsvg-convert: inside Docker (default) or natively with an isolated fontconfig.",
+    )
     return parser.parse_args()
 
 
@@ -169,7 +178,7 @@ def patch_weight(svg: str, css_weight: int) -> str:
     return svg
 
 
-def render_pngs(svg_paths: list[Path], scale: float, font_dir: Path) -> None:
+def render_pngs_docker(svg_paths: list[Path], scale: float, font_dir: Path) -> None:
     if not shutil.which("docker"):
         raise SystemExit("docker is required but not found")
 
@@ -203,11 +212,71 @@ def render_pngs(svg_paths: list[Path], scale: float, font_dir: Path) -> None:
     )
 
 
+def render_pngs_native(svg_paths: list[Path], scale: float, font_dir: Path) -> None:
+    if not shutil.which("rsvg-convert"):
+        raise SystemExit("rsvg-convert is required for --renderer native but not found")
+
+    resolved_font_dir = font_dir.resolve()
+    with tempfile.TemporaryDirectory(prefix="afio-fc-") as fc_tmp:
+        fc_root = Path(fc_tmp)
+        fc_cache = fc_root / "cache"
+        fc_cache.mkdir()
+        fc_conf = fc_root / "fonts.conf"
+        fc_conf.write_text(
+            '<?xml version="1.0"?>\n'
+            '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">\n'
+            "<fontconfig>\n"
+            f"  <dir>{xml_escape(str(resolved_font_dir))}</dir>\n"
+            f"  <cachedir>{xml_escape(str(fc_cache))}</cachedir>\n"
+            "</fontconfig>\n",
+            encoding="utf-8",
+        )
+        env = {
+            **os.environ,
+            "FONTCONFIG_FILE": str(fc_conf),
+            "FONTCONFIG_PATH": str(fc_root),
+            "XDG_CACHE_HOME": str(fc_cache),
+        }
+        if shutil.which("fc-cache"):
+            subprocess.run(["fc-cache", "-f"], env=env, check=True)
+
+        def render_one(svg_path: Path) -> None:
+            subprocess.run(
+                [
+                    "rsvg-convert",
+                    "--zoom",
+                    str(scale),
+                    str(svg_path),
+                    "-o",
+                    str(svg_path.with_suffix(".png")),
+                ],
+                env=env,
+                check=True,
+            )
+
+        workers = min(os.cpu_count() or 1, len(svg_paths))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(render_one, svg_paths))
+
+
+def render_pngs(
+    svg_paths: list[Path],
+    scale: float,
+    font_dir: Path,
+    renderer: str = "docker",
+) -> None:
+    if renderer == "native":
+        render_pngs_native(svg_paths, scale, font_dir)
+    else:
+        render_pngs_docker(svg_paths, scale, font_dir)
+
+
 def generate_showcase_matrix(
     weights: list[WeightSpec],
     output_dir: Path,
     font_dir: Path,
     png_scale: float,
+    renderer: str = "docker",
 ) -> list[Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
     generated: list[Path] = []
@@ -224,7 +293,7 @@ def generate_showcase_matrix(
             svg_paths.append(svg_path)
             generated.extend([svg_path, png_path])
 
-    render_pngs(svg_paths, png_scale, font_dir)
+    render_pngs(svg_paths, png_scale, font_dir, renderer=renderer)
 
     return generated
 
@@ -233,7 +302,11 @@ def main() -> int:
     args = parse_args()
     weights = load_weights(args.plan, args.family)
     generated = generate_showcase_matrix(
-        weights, args.output_dir.resolve(), args.font_dir.resolve(), args.png_scale,
+        weights,
+        args.output_dir.resolve(),
+        args.font_dir.resolve(),
+        args.png_scale,
+        renderer=args.renderer,
     )
 
     for path in generated:

@@ -1,9 +1,3 @@
-.git
-.claude
-.vscode
-.uv-cache
-.local
-_output*
-.verda-cache
-**/__pycache__
-tests
+# Allowlist: images copy only these files from the build context.
+*
+!src/nerd-patcher.py

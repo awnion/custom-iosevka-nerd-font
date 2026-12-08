@@ -63,6 +63,47 @@ def gsub_features(font_path):
     return features
 
 
+def cmap_ranges(font_path):
+    """Codepoint ranges covered by format 4 and format 12 cmap subtables."""
+    cmap = table_slice(font_path.read_bytes(), "cmap")
+    if len(cmap) < 4:
+        raise ValueError("cmap table is truncated")
+
+    ranges = []
+    for index in range(read_u16(cmap, 2)):
+        record = 4 + index * 8
+        if record + 8 > len(cmap):
+            raise ValueError("cmap encoding records are truncated")
+        offset = struct.unpack_from(">I", cmap, record + 4)[0]
+        if offset + 2 > len(cmap):
+            raise ValueError("cmap subtable is truncated")
+        subtable_format = read_u16(cmap, offset)
+        if subtable_format == 4:
+            seg_count = read_u16(cmap, offset + 6) // 2
+            ends = offset + 14
+            starts = ends + seg_count * 2 + 2
+            if starts + seg_count * 2 > len(cmap):
+                raise ValueError("cmap format 4 subtable is truncated")
+            for segment in range(seg_count):
+                start = read_u16(cmap, starts + segment * 2)
+                end = read_u16(cmap, ends + segment * 2)
+                if start != 0xFFFF:
+                    ranges.append((start, end))
+        elif subtable_format == 12:
+            group_count = struct.unpack_from(">I", cmap, offset + 12)[0]
+            groups = offset + 16
+            if groups + group_count * 12 > len(cmap):
+                raise ValueError("cmap format 12 subtable is truncated")
+            for group in range(group_count):
+                start, end, _ = struct.unpack_from(">III", cmap, groups + group * 12)
+                ranges.append((start, end))
+    return ranges
+
+
+def codepoint(value):
+    return int(value.removeprefix("U+").removeprefix("u+"), 16)
+
+
 def parse_args():
     parser = argparse.ArgumentParser(
         description="Verify TrueType/OpenType GSUB features against a build plan."
@@ -76,6 +117,15 @@ def parse_args():
         dest="features",
         default=[],
         help="Required GSUB feature tag. Defaults to cv42 and ss05 unless noCvSs=true.",
+    )
+    parser.add_argument(
+        "--require-codepoint",
+        action="append",
+        dest="codepoints",
+        type=codepoint,
+        default=[],
+        metavar="HEX",
+        help="Codepoint that cmap must map, e.g. E0A0 or U+E0A0. Repeatable.",
     )
     return parser.parse_args()
 
@@ -105,6 +155,25 @@ def main():
             print(f"{font}: {exc}", file=sys.stderr)
             failed = True
             continue
+
+        if args.codepoints:
+            try:
+                ranges = cmap_ranges(font)
+            except Exception as exc:
+                print(f"{font}: {exc}", file=sys.stderr)
+                failed = True
+                continue
+            missing_codepoints = [
+                f"U+{cp:04X}"
+                for cp in args.codepoints
+                if not any(start <= cp <= end for start, end in ranges)
+            ]
+            if missing_codepoints:
+                print(
+                    f"{font}: missing cmap codepoint(s): {', '.join(missing_codepoints)}",
+                    file=sys.stderr,
+                )
+                failed = True
 
         missing_features = sorted(required_features - available_features)
         if missing_features:
