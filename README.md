@@ -112,7 +112,7 @@ Every successful build from a push to `main` in a fork creates a numbered releas
 ### Option B: Local Docker build
 
 ```bash
-VERDA_CACHE=.verda-cache ./build.sh
+VERDA_CACHE=.cache/verda ./build.sh
 ```
 
 Fonts will be in `_output` dir.
@@ -120,7 +120,7 @@ Fonts will be in `_output` dir.
 To test the Nix flake locally inside Docker (without installing Nix or NixOS):
 
 ```bash
-NIX_CACHE=.nix-cache ./tests/test-flake.sh
+NIX_CACHE=.cache/nix ./tests/test-flake.sh
 ```
 
 ---

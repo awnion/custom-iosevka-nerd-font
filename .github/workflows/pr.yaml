@@ -143,7 +143,7 @@ jobs:
       - name: Restore verda cache
         uses: actions/cache@v5
         with:
-          path: .verda-cache
+          path: .cache/verda
           key: verda-v2-${{ runner.os }}-${{ hashFiles('Dockerfile') }}-${{ hashFiles('private-build-plans.toml') }}
           restore-keys: |
             verda-v2-${{ runner.os }}-${{ hashFiles('Dockerfile') }}-
@@ -151,7 +151,7 @@ jobs:
       - name: Build font with Docker
         env:
           IMAGE_REF: ${{ steps.meta.outputs.tags }}
-          VERDA_CACHE: .verda-cache
+          VERDA_CACHE: .cache/verda
         run: ./build.sh
 
       - name: Check OpenType features
