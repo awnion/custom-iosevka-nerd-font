@@ -88,9 +88,13 @@ jobs:
       - name: Package font archive
         run: |
           shopt -s failglob
+          # /nix/store files are read-only with 1970 mtimes; stamp copies with the packaging time.
+          stage=$(mktemp -d)
+          cp "_nix-result/share/fonts/truetype/${FONT_NAME}"/*.ttf "$stage/"
+          chmod u+w "$stage"/*.ttf
+          touch -d "@$(date +%s)" "$stage"/*.ttf
           mkdir -p _output
-          # -j: flat archive; -X: no extra attrs. zip clamps /nix/store's 1970 mtimes to 1980.
-          zip -j -X "_output/${FONT_NAME}-$(date +%F).zip" "_nix-result/share/fonts/truetype/${FONT_NAME}"/*.ttf
+          zip -j -X "_output/${FONT_NAME}-$(date +%F).zip" "$stage"/*.ttf
 
       - uses: actions/upload-artifact@v7
         with:
