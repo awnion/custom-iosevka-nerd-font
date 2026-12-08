@@ -22,6 +22,24 @@ jobs:
       - uses: actions/checkout@v6
       - run: python3 -m unittest discover -s tests -v
 
+  nix-flake:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Restore nix binary cache
+        uses: actions/cache@v5
+        with:
+          path: .nix-cache
+          key: nix-v1-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'package.nix', 'private-build-plans.toml', 'VERSION', 'src/check_opentype_features.py') }}
+          restore-keys: |
+            nix-v1-${{ runner.os }}-${{ hashFiles('flake.lock') }}-
+
+      - name: Test flake.nix in Docker
+        env:
+          NIX_CACHE: .nix-cache
+        run: ./tests/test-flake.sh
+
   rc-checks:
     if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'v') && endsWith(github.head_ref, '-rc')
     runs-on: ubuntu-latest
@@ -199,7 +217,7 @@ jobs:
 
   prerelease:
     if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'v') && endsWith(github.head_ref, '-rc')
-    needs: [rc-checks, visual-check, wrapper-tests]
+    needs: [rc-checks, visual-check, wrapper-tests, nix-flake]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6

@@ -5,5 +5,9 @@
 .local
 _output*
 .verda-cache
+.nix-cache
+flake.nix
+flake.lock
+package.nix
 **/__pycache__
 tests

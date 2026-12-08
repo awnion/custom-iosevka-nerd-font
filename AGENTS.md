@@ -22,6 +22,7 @@ Run checks appropriate to the change. Report what passed and what could not be v
 | Change | Check |
 | --- | --- |
 | Python or shell behavior | `uv run python -m unittest discover -s tests -v` |
+| Nix flake or packaging | `NIX_CACHE=.nix-cache ./tests/test-flake.sh` (runs `nixos/nix` in Docker) |
 | Font plan, builder, or patcher | Full font build: `VERDA_CACHE=.verda-cache ./build.sh` |
 | Generated fonts | Run `src/check_opentype_features.py` against the built TTFs and the selected build plan |
 | Glyphs or showcase rendering | Regenerate with `src/generate_showcase_matrix.py`, inspect the images, and compare against committed references |

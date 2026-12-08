@@ -7,4 +7,5 @@ _output.*
 result
 
 .verda-cache
+.nix-cache
 __pycache__/
