@@ -14,9 +14,9 @@
   # Iosevka release to build, independent of the nixpkgs Iosevka version.
   # Keep in sync with IOSEVKA_VERSION in the Dockerfile; showcase references
   # in docs/imgs/generated depend on it. Bump all three values together.
-  iosevkaVersion ? "34.9.0",
-  iosevkaHash ? "sha256-JJBsmUtWv8n4IO2AleO/Z1CI2Vbpc1JcwfwJMEUzkLU=",
-  iosevkaNpmDepsHash ? "sha256-KtmL12yQUwCUCjNL6MhClbjuB4oXvYSCqBqau1CO+ss=",
+  iosevkaVersion ? "34.9.2",
+  iosevkaHash ? "sha256-/wT9TH212ytHM8nntUc9Hh+jMPtaA0WbFdavlFvH/s0=",
+  iosevkaNpmDepsHash ? "sha256-s5LRnu0uf3A5regz69utkA0rn8ntA0TM594r/1ZCuwo=",
 }:
 let
   iosevkaSrc = fetchFromGitHub {
