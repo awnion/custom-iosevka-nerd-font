@@ -4,8 +4,9 @@ ARG BUILD_DIR=/build
 
 # Check https://github.com/be5invis/Iosevka/releases for font version
 ARG IOSEVKA_VERSION=34.9.0
-# Check https://github.com/ryanoasis/nerd-fonts/releases for font patcher version
+# Check https://github.com/ryanoasis/nerd-fonts/releases for font patcher version and FontPatcher.zip SHA-256
 ARG FONT_PATCHER_VERSION=3.5.1
+ARG FONT_PATCHER_SHA256=42bcb32145499a35732274c7fc48deb434ad0d2e0e118f98527c1479c6fa251a
 
 ################################################################
 
@@ -57,10 +58,12 @@ EOF
 RUN bun run build -- scripts && cp -a .build .build-seed
 
 ARG FONT_PATCHER_VERSION
+ARG FONT_PATCHER_SHA256
 WORKDIR ${BUILD_DIR}
 RUN <<-EOF
     set -ex
     curl -fSL --retry 3 https://github.com/ryanoasis/nerd-fonts/releases/download/v${FONT_PATCHER_VERSION}/FontPatcher.zip -o FontPatcher.zip
+    echo "${FONT_PATCHER_SHA256}  FontPatcher.zip" | sha256sum -c -
     unzip -q FontPatcher.zip -d nerd
     rm -f FontPatcher.zip
 EOF
