@@ -82,21 +82,35 @@ def gsub(features):
     return struct.pack(">5H", 1, 0, 0, 10, 0) + struct.pack(">H", len(features)) + records
 
 
-def cmap_format4(ranges):
+def cmap_format4(ranges, glyphs=None, deltas=None):
+    """Format 4 cmap. glyphs maps a range index to the glyph IDs of its codepoints;
+    those ranges use idRangeOffset and glyphIdArray. deltas maps a range index to
+    its idDelta (default 0)."""
+    glyphs, deltas = glyphs or {}, deltas or {}
     segments = [*ranges, (0xFFFF, 0xFFFF)]
     n = len(segments)
+    range_offsets, glyph_array = [], []
+    for index in range(n):
+        if index in glyphs:
+            # Byte distance from this idRangeOffset entry to its first glyphIdArray entry.
+            range_offsets.append((n - index + len(glyph_array)) * 2)
+            glyph_array += glyphs[index]
+        else:
+            range_offsets.append(0)
     subtable = (
-        struct.pack(">7H", 4, 16 + 8 * n, 0, 2 * n, 0, 0, 0)
+        struct.pack(">7H", 4, 16 + 8 * n + 2 * len(glyph_array), 0, 2 * n, 0, 0, 0)
         + b"".join(struct.pack(">H", end) for _, end in segments)
         + b"\0\0"
         + b"".join(struct.pack(">H", start) for start, _ in segments)
-        + b"\0\0" * n * 2
+        + b"".join(struct.pack(">H", deltas.get(index, 0) & 0xFFFF) for index in range(n))
+        + b"".join(struct.pack(">H", offset) for offset in range_offsets)
+        + b"".join(struct.pack(">H", glyph) for glyph in glyph_array)
     )
     return struct.pack(">HHHHI", 0, 1, 3, 1, 12) + subtable
 
 
-def cmap_format12(ranges):
-    groups = b"".join(struct.pack(">III", start, end, 1) for start, end in ranges)
+def cmap_format12(ranges, start_glyph=1):
+    groups = b"".join(struct.pack(">III", start, end, start_glyph) for start, end in ranges)
     subtable = struct.pack(">HHIII", 12, 0, 16 + len(groups), 0, len(ranges)) + groups
     return struct.pack(">HHHHI", 0, 1, 3, 10, 12) + subtable
 
@@ -129,6 +143,39 @@ class CmapCodepointTests(unittest.TestCase):
         result = self.check(cmap_format4([(0x41, 0x5A)]), "FFFF")
         self.assertEqual(result.returncode, 1)
         self.assertIn("U+FFFF", result.stderr)
+
+    def test_format4_glyph_array_resolves_required_codepoints(self):
+        result = self.check(cmap_format4([(0xE0A0, 0xE0A2)], {0: [5, 6, 7]}), "E0A0", "E0A2")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_format4_notdef_inside_segment_fails(self):
+        result = self.check(cmap_format4([(0xE0A0, 0xE0A2)], {0: [5, 0, 7]}), "E0A0", "E0A1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("missing cmap codepoint(s): U+E0A1", result.stderr)
+        self.assertNotIn("U+E0A0", result.stderr)
+
+    def test_format4_delta_wraps_to_notdef(self):
+        # idDelta -0xE0A0: U+E0A0 maps to glyph 0, U+E0A1 to glyph 1 (mod 65536).
+        result = self.check(cmap_format4([(0xE0A0, 0xE0A1)], deltas={0: -0xE0A0}), "E0A0", "E0A1")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("missing cmap codepoint(s): U+E0A0", result.stderr)
+        self.assertNotIn("U+E0A1", result.stderr)
+
+    def test_format4_glyph_array_with_delta(self):
+        # idDelta -5 applies to nonzero glyphIdArray entries only:
+        # 5 -> 0 (.notdef), 0 stays 0, 7 -> 2.
+        result = self.check(
+            cmap_format4([(0xE0A0, 0xE0A2)], {0: [5, 0, 7]}, deltas={0: -5}), "E0A0", "E0A1", "E0A2"
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("missing cmap codepoint(s): U+E0A0, U+E0A1", result.stderr)
+        self.assertNotIn("U+E0A2", result.stderr)
+
+    def test_format12_notdef_glyph_fails(self):
+        result = self.check(cmap_format12([(0xF001, 0xF002)], start_glyph=0), "F001", "F002")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("missing cmap codepoint(s): U+F001", result.stderr)
+        self.assertNotIn("U+F002", result.stderr)
 
     def test_missing_cmap_table_fails_cleanly(self):
         with tempfile.TemporaryDirectory() as temporary:

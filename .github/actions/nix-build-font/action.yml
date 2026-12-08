@@ -38,6 +38,8 @@ runs:
         FLAKE_CHECK: ${{ inputs.flake-check }}
       run: |
         if [ "$FLAKE_CHECK" = true ]; then
+          # Evaluate the outputs of all systems. The runner builds only its own system.
+          nix flake check --no-build --all-systems --no-write-lock-file
           nix flake check --no-write-lock-file --print-build-logs
         fi
         nix build --no-write-lock-file --print-build-logs -o _nix-result .#default
