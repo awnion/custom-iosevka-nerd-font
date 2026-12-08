@@ -3,18 +3,12 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    # Bun for the Iosevka build. JavaScriptCore takes Math.* from glibc's libm,
-    # and glibc 2.44 (nixos-unstable) rounds glyph geometry differently from the
-    # Dockerfile's Debian trixie glibc 2.41. nixos-26.05 ships glibc 2.42, which
-    # produces identical outlines, so Nix and Docker fonts render the same.
-    nixpkgs-bun.url = "github:NixOS/nixpkgs/nixos-26.05";
   };
 
   outputs =
     {
       self,
       nixpkgs,
-      nixpkgs-bun,
     }:
     let
       systems = [
@@ -37,9 +31,7 @@
       packages = forAllSystems (
         { pkgs, ... }:
         let
-          afio = pkgs.callPackage ./package.nix {
-            inherit (nixpkgs-bun.legacyPackages.${pkgs.stdenv.hostPlatform.system}) bun;
-          };
+          afio = pkgs.callPackage ./package.nix { };
         in
         {
           inherit afio;
@@ -48,9 +40,7 @@
       );
 
       overlays.default = final: prev: {
-        afio-font = final.callPackage ./package.nix {
-          inherit (nixpkgs-bun.legacyPackages.${final.stdenv.hostPlatform.system}) bun;
-        };
+        afio-font = final.callPackage ./package.nix { };
       };
 
       devShells = forAllSystems (

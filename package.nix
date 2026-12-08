@@ -4,7 +4,7 @@
   fetchFromGitHub,
   fetchNpmDeps,
   formats,
-  bun,
+  nodejs_26,
   iosevka,
   nerd-font-patcher,
   python3,
@@ -34,34 +34,30 @@ let
     hash = iosevkaNpmDepsHash;
   };
 
-  # Run Iosevka's build on Bun instead of Node, like the Dockerfile does.
-  # Bun (JavaScriptCore) and Node (V8) round glyph geometry differently, so
-  # both build paths must use the same engine to produce identical outlines
-  # (and the showcase references). patchShebangs pins node_modules scripts to
-  # Node, so start verda with Bun directly (its workers use process.execPath)
-  # and shadow `node` with Bun for tools Iosevka spawns by name (patel-c).
+  # Run an Iosevka verda target. Same command as the Dockerfile and build.sh.
   iosevkaBuild = target: ''
     export HOME=$TMPDIR
     runHook preBuild
 
-    mkdir -p "$TMPDIR/bun-as-node"
-    ln -sf "${lib.getExe bun}" "$TMPDIR/bun-as-node/node"
-    PATH="$TMPDIR/bun-as-node:$PATH" \
-      bun node_modules/verda/bin/verda -f verdafile.mjs ${target} --jCmd=$NIX_BUILD_CORES --verbosity=9 | cat
+    # Pipe to cat to disable the progress bar.
+    npm run build --no-update-notifier -- ${target} --jCmd=$NIX_BUILD_CORES --verbosity=9 | cat
 
     runHook postBuild
   '';
+
+  # Pin Node.js 26 to match the Dockerfile: V8 shapes the glyph outlines.
+  # nixpkgs Iosevka uses nodejs_latest, which can move to a new major.
+  iosevkaNode26 = iosevka.override { nodejs_latest = nodejs_26; };
 
   # nixpkgs Iosevka build recipe with source and npm cache pinned to
   # iosevkaVersion. npmConfigHook still installs node_modules offline.
   pinnedIosevka =
     drv:
-    drv.overrideAttrs (old: {
+    drv.overrideAttrs {
       version = iosevkaVersion;
       src = iosevkaSrc;
       npmDeps = iosevkaNpmDeps;
-      nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ bun ];
-    });
+    };
 
   # Normalize privateBuildPlan to a store file path so both iosevka and
   # check_opentype_features.py always receive a concrete TOML file.
@@ -78,7 +74,7 @@ let
   # private-build-plans.toml skips the ~1 min `scripts` build when cached.
   iosevkaScripts =
     (pinnedIosevka (
-      iosevka.override {
+      iosevkaNode26.override {
         privateBuildPlan = null;
         set = null;
       }
@@ -112,7 +108,7 @@ let
 
   unpatched =
     (pinnedIosevka (
-      iosevka.override {
+      iosevkaNode26.override {
         privateBuildPlan = buildPlanFile;
         set = fontName;
       }

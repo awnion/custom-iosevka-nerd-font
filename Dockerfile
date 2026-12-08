@@ -2,6 +2,10 @@
 
 ARG BUILD_DIR=/build
 
+# Check https://nodejs.org/en/about/previous-releases for Node.js version.
+# Use the same Node.js version as nodejs_26 in the flake's nixpkgs. V8 shapes the glyph outlines.
+ARG NODE_VERSION=26.14.0
+
 # Check https://github.com/be5invis/Iosevka/releases for font version
 ARG IOSEVKA_VERSION=34.9.0
 # Check https://github.com/ryanoasis/nerd-fonts/releases for font patcher version and FontPatcher.zip SHA-256
@@ -10,8 +14,8 @@ ARG FONT_PATCHER_SHA256=42bcb32145499a35732274c7fc48deb434ad0d2e0e118f98527c1479
 
 ################################################################
 
-# Fat builder: all deps, download source, bun install
-FROM oven/bun:1.4.2-debian AS builder
+# Fat builder: all deps, download source, npm ci
+FROM node:${NODE_VERSION}-trixie AS builder
 
 ARG BUILD_DIR
 ARG IOSEVKA_VERSION
@@ -41,7 +45,7 @@ EOF
 WORKDIR ${BUILD_DIR}/iosevka
 RUN <<-EOF
     set -e
-    bun install
+    npm ci --no-audit --no-fund
     rm -rf images doc changes sample-text docker .github .eslint* .prettier* .editorconfig
     find node_modules/prettier -type f ! -name 'package.json' -delete
     rm -rf node_modules/eslint* \
@@ -55,7 +59,7 @@ RUN <<-EOF
 EOF
 
 # These scripts depend only on the pinned Iosevka source, not on the font plan.
-RUN bun run build -- scripts && cp -a .build .build-seed
+RUN npm run build -- scripts && cp -a .build .build-seed
 
 ARG FONT_PATCHER_VERSION
 ARG FONT_PATCHER_SHA256
@@ -71,7 +75,7 @@ EOF
 ################################################################
 
 # Slim runtime image
-FROM debian:trixie-slim
+FROM node:${NODE_VERSION}-trixie-slim
 
 ARG BUILD_DIR
 
@@ -84,8 +88,6 @@ RUN <<-EOF
         python3-fontforge
     rm -rf /var/lib/apt/lists/*
 EOF
-
-COPY --from=builder /usr/local/bin/bun /usr/local/bin/bun
 
 # Copy ttfautohint binary + only its runtime shared libs (avoids pulling Qt/LLVM)
 COPY --from=builder /usr/bin/ttfautohint /usr/bin/ttfautohint
