@@ -4,6 +4,7 @@
   fetchFromGitHub,
   fetchNpmDeps,
   formats,
+  bun,
   iosevka,
   nerd-font-patcher,
   python3,
@@ -33,14 +34,34 @@ let
     hash = iosevkaNpmDepsHash;
   };
 
-  # nixpkgs Iosevka build recipe with source and npm cache pinned to iosevkaVersion.
+  # Run Iosevka's build on Bun instead of Node, like the Dockerfile does.
+  # Bun (JavaScriptCore) and Node (V8) round glyph geometry differently, so
+  # both build paths must use the same engine to produce identical outlines
+  # (and the showcase references). patchShebangs pins node_modules scripts to
+  # Node, so start verda with Bun directly (its workers use process.execPath)
+  # and shadow `node` with Bun for tools Iosevka spawns by name (patel-c).
+  iosevkaBuild = target: ''
+    export HOME=$TMPDIR
+    runHook preBuild
+
+    mkdir -p "$TMPDIR/bun-as-node"
+    ln -sf "${lib.getExe bun}" "$TMPDIR/bun-as-node/node"
+    PATH="$TMPDIR/bun-as-node:$PATH" \
+      bun node_modules/verda/bin/verda -f verdafile.mjs ${target} --jCmd=$NIX_BUILD_CORES --verbosity=9 | cat
+
+    runHook postBuild
+  '';
+
+  # nixpkgs Iosevka build recipe with source and npm cache pinned to
+  # iosevkaVersion. npmConfigHook still installs node_modules offline.
   pinnedIosevka =
     drv:
-    drv.overrideAttrs {
+    drv.overrideAttrs (old: {
       version = iosevkaVersion;
       src = iosevkaSrc;
       npmDeps = iosevkaNpmDeps;
-    };
+      nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ bun ];
+    });
 
   # Normalize privateBuildPlan to a store file path so both iosevka and
   # check_opentype_features.py always receive a concrete TOML file.
@@ -73,14 +94,7 @@ let
       {
         pname = "iosevka-scripts";
         dontFixup = true;
-        buildPhase = ''
-          export HOME=$TMPDIR
-          runHook preBuild
-
-          npm run build --no-update-notifier -- scripts --jCmd=$NIX_BUILD_CORES --verbosity=9 | cat
-
-          runHook postBuild
-        '';
+        buildPhase = iosevkaBuild "scripts";
         installPhase = ''
           runHook preInstall
 
@@ -113,6 +127,7 @@ let
     )).overrideAttrs
       (old: {
         pname = fontName;
+        buildPhase = iosevkaBuild "ttf::${fontName}";
         postConfigure = (old.postConfigure or "") + ''
           mkdir -p .build
           cp -a "${iosevkaScripts}/.build/." .build/

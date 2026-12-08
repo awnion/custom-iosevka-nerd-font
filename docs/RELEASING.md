@@ -9,8 +9,8 @@
 3. **Open a PR** - the `pr.yaml` workflow runs automatically:
    - `rc-checks` validates that `VERSION` matches the branch name
    - `build-font` validates the Nix flake and compiles + patches the font with Nix (using the GitHub Actions Nix store cache); these fonts are the release artifacts
-   - `build-image` keeps the alternative Docker path working: builds the image (pushed as `sha-<commit>`), runs `build.sh`, and checks OpenType features; its fonts are not released
-   - `visual-check` generates showcase PNGs and compares them pixel-by-pixel against reference images
+   - `build-image` keeps the alternative Docker path working: builds the image (pushed as `sha-<commit>`) and runs `build.sh`; its fonts are verified but not released
+   - `visual-check` renders showcase PNGs from both the Nix and Docker fonts and requires a pixel-exact match with the reference images
    - `prerelease` creates a pre-release tag `v0.0.18-rc.{run_number}` and publishes artifacts to GitHub Releases
 
 4. **Merge the PR into main** - the `release.yaml` workflow runs automatically:

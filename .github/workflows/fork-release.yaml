@@ -50,31 +50,10 @@ jobs:
 
       - name: Package font archive
         run: |
-          python3 - "$FONT_NAME" <<'PY'
-          from pathlib import Path
-          from zipfile import ZIP_DEFLATED, ZipFile
-          import sys
-
-          font_name = sys.argv[1]
-          font_dir = Path("_nix-result/share/fonts/truetype") / font_name
-          ttfs = sorted(font_dir.glob("*.ttf"))
-          if not ttfs:
-              raise SystemExit(f"No TTF files found in {font_dir}")
-
-          out_dir = Path("_output")
-          out_dir.mkdir(exist_ok=True)
-          zip_path = out_dir / f"{font_name}-latest.zip"
-          with ZipFile(
-              zip_path,
-              "w",
-              compression=ZIP_DEFLATED,
-              compresslevel=6,
-              strict_timestamps=False,
-          ) as archive:
-              for ttf in ttfs:
-                  print(f"{ttf} --> {zip_path}")
-                  archive.write(ttf, ttf.name)
-          PY
+          shopt -s failglob
+          mkdir -p _output
+          # -j: flat archive; -X: no extra attrs. zip clamps /nix/store's 1970 mtimes to 1980.
+          zip -j -X "_output/${FONT_NAME}-$(date +%F).zip" "_nix-result/share/fonts/truetype/${FONT_NAME}"/*.ttf
 
       - name: Publish latest build
         env:

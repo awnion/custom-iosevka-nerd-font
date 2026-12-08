@@ -87,32 +87,10 @@ jobs:
 
       - name: Package font archive
         run: |
-          python3 - "$FONT_NAME" <<'PY'
-          from datetime import date
-          from pathlib import Path
-          from zipfile import ZIP_DEFLATED, ZipFile
-          import sys
-
-          font_name = sys.argv[1]
-          font_dir = Path("_nix-result/share/fonts/truetype") / font_name
-          ttfs = sorted(font_dir.glob("*.ttf"))
-          if not ttfs:
-              raise SystemExit(f"No TTF files found in {font_dir}")
-
-          out_dir = Path("_output")
-          out_dir.mkdir(exist_ok=True)
-          zip_path = out_dir / f"{font_name}-{date.today():%Y-%m-%d}.zip"
-          with ZipFile(
-              zip_path,
-              "w",
-              compression=ZIP_DEFLATED,
-              compresslevel=6,
-              strict_timestamps=False,
-          ) as archive:
-              for ttf in ttfs:
-                  print(f"{ttf} --> {zip_path}")
-                  archive.write(ttf, ttf.name)
-          PY
+          shopt -s failglob
+          mkdir -p _output
+          # -j: flat archive; -X: no extra attrs. zip clamps /nix/store's 1970 mtimes to 1980.
+          zip -j -X "_output/${FONT_NAME}-$(date +%F).zip" "_nix-result/share/fonts/truetype/${FONT_NAME}"/*.ttf
 
       - uses: actions/upload-artifact@v7
         with:
@@ -184,8 +162,9 @@ jobs:
           name: docker-font-build
           path: _output/${{ env.FONT_NAME }}-*.zip
 
+  # Both build paths must render pixel-identical showcases against the references.
   visual-check:
-    needs: build-font
+    needs: [build-font, build-image]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -193,12 +172,19 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: font-build
-          path: _output
+          path: _output/nix
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: docker-font-build
+          path: _output/docker
 
       - name: Extract fonts
         run: |
-          mkdir -p _fonts
-          unzip _output/"${FONT_NAME}"-*.zip -d _fonts/
+          for build in nix docker; do
+            mkdir -p "_fonts/$build"
+            unzip _output/"$build"/"${FONT_NAME}"-*.zip -d "_fonts/$build/"
+          done
 
       - uses: cachix/install-nix-action@v32
         with:
@@ -221,30 +207,34 @@ jobs:
       - name: Check OpenType features, render showcases, and diff pixels
         run: |
           nix develop --no-write-lock-file --profile _nix-visual .#visual-check --command bash -euo pipefail -c '
-            python3 src/check_opentype_features.py --build-plan private-build-plans.toml --plan "$FONT_NAME" _fonts/*.ttf
-            python3 src/generate_showcase_matrix.py --renderer native --font-dir _fonts --output-dir _generated
-
             DIFF_FOUND=0
-            mkdir -p _diffs
-            for ref in docs/imgs/generated/*.png; do
-              name=$(basename "$ref")
-              gen="_generated/$name"
-              if [ ! -f "$gen" ]; then
-                echo "::error::Missing generated file: $name"
-                DIFF_FOUND=1
-                continue
-              fi
-              STATUS=0
-              OUTPUT=$(magick compare -metric AE "$ref" "$gen" "_diffs/$name" 2>&1) || STATUS=$?
-              if [ "$STATUS" -eq 0 ] && [ "$OUTPUT" = "0 (0)" ]; then
-                rm -f "_diffs/$name"
-              elif [ "$STATUS" -le 1 ] && [[ "$OUTPUT" == [0-9]*\ \(*\) ]] && [ "${OUTPUT%% *}" != "0" ]; then
-                echo "::warning::$name: $OUTPUT pixels differ"
-                DIFF_FOUND=1
-              else
-                echo "::warning::$name: compare failed (exit $STATUS): ${OUTPUT:-no output}"
-                DIFF_FOUND=1
-              fi
+            for build in nix docker; do
+              echo "::group::$build fonts"
+              python3 src/check_opentype_features.py --build-plan private-build-plans.toml --plan "$FONT_NAME" "_fonts/$build"/*.ttf
+              python3 src/generate_showcase_matrix.py --renderer native --font-dir "_fonts/$build" --output-dir "_generated/$build"
+
+              mkdir -p "_diffs/$build"
+              for ref in docs/imgs/generated/*.png; do
+                name=$(basename "$ref")
+                gen="_generated/$build/$name"
+                if [ ! -f "$gen" ]; then
+                  echo "::error::$build: missing generated file: $name"
+                  DIFF_FOUND=1
+                  continue
+                fi
+                STATUS=0
+                OUTPUT=$(magick compare -metric AE "$ref" "$gen" "_diffs/$build/$name" 2>&1) || STATUS=$?
+                if [ "$STATUS" -eq 0 ] && [ "$OUTPUT" = "0 (0)" ]; then
+                  rm -f "_diffs/$build/$name"
+                elif [ "$STATUS" -le 1 ] && [[ "$OUTPUT" == [0-9]*\ \(*\) ]] && [ "${OUTPUT%% *}" != "0" ]; then
+                  echo "::warning::$build: $name: $OUTPUT pixels differ"
+                  DIFF_FOUND=1
+                else
+                  echo "::warning::$build: $name: compare failed (exit $STATUS): ${OUTPUT:-no output}"
+                  DIFF_FOUND=1
+                fi
+              done
+              echo "::endgroup::"
             done
             if [ "$DIFF_FOUND" -eq 1 ]; then
               echo "::error::Visual regression detected"
@@ -262,7 +252,7 @@ jobs:
         if: failure()
         with:
           name: visual-generated
-          path: _generated/*.png
+          path: _generated/*/*.png
 
   prerelease:
     if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'v') && endsWith(github.head_ref, '-rc')
