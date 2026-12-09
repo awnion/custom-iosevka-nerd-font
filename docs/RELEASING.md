@@ -29,7 +29,7 @@ No rebuild happens on merge. All artifacts are reused from the pre-release.
 
 The `homebrew` job pushes to `awnion/homebrew-tap` with a deploy key: secret `HOMEBREW_TAP_DEPLOY_KEY` here, write access to the tap only. `GITHUB_TOKEN` cannot write to another repository. If the font file names in the ZIP change, update `homebrew/font-afio.template.rb` in the RC PR.
 
-If the job fails, run `./homebrew/update-tap.sh` on `main` after the release (it uses your `gh` login). Or re-run `release.yaml` with `workflow_dispatch` and the RC PR number. The release steps skip the tag and the release that already exist. The script does nothing if the tap already has the version.
+If the job fails, run `VERSION=<version> ./homebrew/update-tap.sh` (it uses your `gh` login). Set `VERSION`: after the next RC PR merges, the `VERSION` file on `main` has a different version. The script stops if the tap already has a newer version. Or re-run `release.yaml` with `workflow_dispatch` and the RC PR number. The release steps skip the tag and the release that already exist. The script does nothing if the tap already has the version.
 
 `nix-cache.yaml` builds the Nix package on every push to `main` only to save the Nix store cache, so new PRs start with a warm `build-font`.
 

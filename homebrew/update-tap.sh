@@ -39,6 +39,15 @@ if [ -z "${TAP_DIR:-}" ]; then
   gh repo clone "$TAP_REPO" "$TAP_DIR"
 fi
 
+# do not roll the tap back, e.g. when someone retries an older RC PR
+CASK="$TAP_DIR/Casks/font-afio.rb"
+CURRENT=$(sed -n 's/^ *version "\(.*\)"$/\1/p' "$CASK" 2>/dev/null || true)
+if [ -n "$CURRENT" ] && [ "$CURRENT" != "$VERSION" ] &&
+  [ "$(printf '%s\n%s\n' "$CURRENT" "$VERSION" | sort -V | tail -n 1)" = "$CURRENT" ]; then
+  echo "Error: ${TAP_REPO} has ${FONT_NAME} ${CURRENT}, newer than ${VERSION}" >&2
+  exit 1
+fi
+
 # generate cask from template
 mkdir -p "$TAP_DIR/Casks"
 sed \
