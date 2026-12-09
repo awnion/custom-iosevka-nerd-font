@@ -26,6 +26,8 @@ jobs:
        startsWith(github.head_ref, 'v') &&
        endsWith(github.head_ref, '-rc'))
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.pr.outputs.version }}
     steps:
       - name: Gather PR info
         id: pr
@@ -152,3 +154,33 @@ jobs:
             -t "${IMAGE}:${VERSION}" \
             -t "${IMAGE}:latest" \
             "${IMAGE}:sha-${SHORT_SHA}"
+
+  # Push the new cask to awnion/homebrew-tap. GITHUB_TOKEN cannot write to
+  # another repository, so the job uses a deploy key with write access to the
+  # tap only (secret HOMEBREW_TAP_DEPLOY_KEY). Forks skip this job.
+  homebrew:
+    needs: release
+    if: github.repository == 'awnion/custom-iosevka-nerd-font'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/checkout@v7
+        with:
+          repository: awnion/homebrew-tap
+          ref: main
+          path: .cache/homebrew-tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+
+      - name: Update Homebrew tap
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.release.outputs.version }}
+          TAP_DIR: ${{ github.workspace }}/.cache/homebrew-tap
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: ./homebrew/update-tap.sh
