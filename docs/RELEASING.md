@@ -20,6 +20,14 @@
    - Renames the ZIP to `afio-0.0.18.zip` and publishes a GitHub Release
    - Re-tags the Docker image with the version and `latest`
 
+5. **Update the Homebrew tap** - do this manually for each release. No workflow does it.
+   ```sh
+   git switch main && git pull
+   ./homebrew/update-tap.sh
+   ```
+   The script reads `VERSION`, downloads `afio-<version>.zip` from the GitHub Release, and calculates its SHA-256. Then it writes `Casks/font-afio.rb` from `homebrew/font-afio.template.rb` and pushes it to `main` of `awnion/homebrew-tap`. Run it after `release.yaml` succeeds. If the font file names in the ZIP change, update the template first.
+   Check: `brew update && brew info --cask awnion/tap/font-afio` shows the new version.
+
 No rebuild happens on merge. All artifacts are reused from the pre-release.
 
 `nix-cache.yaml` builds the Nix package on every push to `main` only to save the Nix store cache, so new PRs start with a warm `build-font`.
