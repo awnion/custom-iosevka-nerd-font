@@ -28,7 +28,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.pr.outputs.version }}
-      merge_sha: ${{ steps.pr.outputs.merge_sha }}
     steps:
       - name: Gather PR info
         id: pr
@@ -167,8 +166,6 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.release.outputs.merge_sha }}
 
       - uses: actions/checkout@v7
         with:
