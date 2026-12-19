@@ -7,7 +7,7 @@
 #   ./tests/test-flake.sh --update-lock # Refresh flake.lock via Docker
 #
 # Environment variables:
-#   NIX_IMAGE       Docker image to run (default: nixos/nix:2.36.0)
+#   NIX_IMAGE       Docker image to run (default: nixos/nix:2.36.1)
 #   NIX_CACHE       Optional host directory for a local Nix binary cache
 #   NIX_OUTPUT_DIR  Optional host directory to copy built TTF files into
 
@@ -35,7 +35,7 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" && pwd -P)
 REPO_ROOT=${REPO_ROOT:-$(cd -- "$SCRIPT_DIR/.." && pwd -P)}
 REPO_ROOT=$(cd -- "$REPO_ROOT" && pwd -P)
 
-NIX_IMAGE=${NIX_IMAGE:-nixos/nix:2.36.0}
+NIX_IMAGE=${NIX_IMAGE:-nixos/nix:2.36.1}
 NIX_CACHE=${NIX_CACHE:-}
 NIX_OUTPUT_DIR=${NIX_OUTPUT_DIR:-}
 

@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.21
+# syntax=docker/dockerfile:1.29
 
 ARG BUILD_DIR=/build
 
@@ -11,7 +11,7 @@ ARG FONT_PATCHER_SHA256=42bcb32145499a35732274c7fc48deb434ad0d2e0e118f98527c1479
 ################################################################
 
 # Fat builder: all deps, download source, bun install
-FROM oven/bun:1.4.5-debian AS builder
+FROM oven/bun:1.5.0-debian AS builder
 
 ARG BUILD_DIR
 ARG IOSEVKA_VERSION

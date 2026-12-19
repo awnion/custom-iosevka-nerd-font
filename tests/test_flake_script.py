@@ -47,7 +47,7 @@ class FlakeDockerTestScriptTests(unittest.TestCase):
         result, args, _, repo = self.run_script(repo_name="repo with spaces")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"{repo.resolve()}:/work:ro", args)
-        self.assertIn("nixos/nix:2.36.0", args)
+        self.assertIn("nixos/nix:2.36.1", args)
         nix_config_arg = next(a for a in args if a.startswith("NIX_CONFIG="))
         self.assertIn("experimental-features = nix-command flakes", nix_config_arg)
         self.assertIn("sandbox = false", nix_config_arg)
